@@ -170,7 +170,7 @@ export const integrationTools: ToolHandlers = {
   async decide(ctx, call) {
     const decisions = ctx.providers.decisions;
     if (!decisions) return call.finish({ error: "Decision model is unavailable." });
-    return call.finish(await decisionFromTool(decisions, ctx.context, call.args));
+    return call.finish(await decisionFromTool(decisions, ctx.context, call.args, ctx.secrets));
   },
   async service_search(ctx, call) {
     const provider = ctx.providers.paidServices;

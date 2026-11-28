@@ -2,7 +2,7 @@ import type { AdapterContext, DecisionProvider, DecisionRequest } from "@rakazo/
 import { describe, expect, it } from "vitest";
 import { decisionFromTool } from "./decision-tools.js";
 
-const context: AdapterContext = {
+const baseContext: AdapterContext = {
   operationId: "decide",
   traceId: "trace",
   userId: "user",
@@ -10,6 +10,7 @@ const context: AdapterContext = {
   runId: "run",
   signal: new AbortController().signal,
 };
+const context = baseContext;
 
 function fakeProvider() {
   const calls: DecisionRequest[] = [];
@@ -94,6 +95,40 @@ describe("decisionFromTool", () => {
       }),
     ).resolves.toEqual({ error: 'duplicate question name "q"' });
     expect(calls).toHaveLength(0);
+  });
+
+  it("redacts run secrets and token-shaped values before they leave the deployment", async () => {
+    const { provider, calls } = fakeProvider();
+    await decisionFromTool(
+      decisions(provider),
+      context,
+      {
+        state: {
+          note: "invoice charged twice; internal note=run-secret-12345",
+          key: "sk-abcdefghijklmnopqrstuv",
+          nested: { token: "ghp_abcdefghijklmnopqrstuvwxyz" },
+        },
+        questions: [{ name: "route", question: "Pick one", options: ["support", "sales"] }],
+      },
+      ["run-secret-12345"],
+    );
+    expect(JSON.stringify(calls[0]?.state)).not.toContain("run-secret-12345");
+    expect(JSON.stringify(calls[0]?.state)).not.toContain("sk-abcdefghijklmnopqrstuv");
+    expect(JSON.stringify(calls[0]?.state)).not.toContain("ghp_abcdefghijklmnopqrstuvwxyz");
+    expect(calls[0]?.state).toEqual({
+      note: "invoice charged twice; internal note=[redacted]",
+      key: "[redacted]",
+      nested: { token: "[redacted]" },
+    });
+  });
+
+  it("redacts token shapes without an explicit run secret list", async () => {
+    const { provider, calls } = fakeProvider();
+    await decisionFromTool(decisions(provider), context, {
+      state: "api key AKIAIOSFODNN7EXAMPLE in the text",
+      questions: [{ name: "route", question: "Pick one", options: ["support", "sales"] }],
+    });
+    expect(calls[0]?.state).toEqual({ text: "api key [redacted] in the text" });
   });
 
   it("surfaces provider failures as tool errors", async () => {

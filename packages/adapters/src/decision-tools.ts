@@ -1,7 +1,10 @@
 import type { AdapterContext, DecisionQuestion } from "@rakazo/adapter-kit";
+import { redactSecrets } from "@rakazo/core";
 import type { ConfiguredDecision } from "./configured-decision.js";
 
 const MAX_QUESTIONS = 20;
+const REDACTED = "[redacted]";
+const SECRET_VALUE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
 
 /**
  * Runs the `decide` builtin tool against the deployment's decision provider.
@@ -12,6 +15,7 @@ export async function decisionFromTool(
   decisions: ConfiguredDecision,
   context: AdapterContext,
   args: Record<string, unknown>,
+  runSecrets: readonly string[] = [],
 ) {
   const state = parseState(args.state);
   if (state === undefined) return { error: "state is required" };
@@ -19,7 +23,7 @@ export async function decisionFromTool(
   if ("error" in questions) return questions;
   try {
     const result = await decisions.provider.decide(
-      { model: decisions.model, state, questions: questions.record },
+      { model: decisions.model, state: redactSecretsForDecision(state, runSecrets), questions: questions.record },
       context,
     );
     return { model: result.model, answers: result.answers };
@@ -33,6 +37,21 @@ function parseState(raw: unknown): Record<string, unknown> | undefined {
   if (typeof raw === "string" && raw.trim()) return { text: raw };
   if (raw && typeof raw === "object" && !Array.isArray(raw)) return raw as Record<string, unknown>;
   return undefined;
+}
+
+/** Secrets in scope for a run must never leave the deployment inside a decision state. */
+function redactSecretsForDecision(
+  state: Record<string, unknown>,
+  runSecrets: readonly string[] | undefined,
+): Record<string, unknown> {
+  const serialized = JSON.stringify(state, (_key, value: unknown) =>
+    typeof value === "string" ? tokenShapeRedaction(value) : value,
+  );
+  return JSON.parse(redactSecrets(serialized ?? "{}", runSecrets ?? [])) as Record<string, unknown>;
+}
+
+function tokenShapeRedaction(value: string): string {
+  return value.replace(SECRET_VALUE, REDACTED);
 }
 
 function parseQuestions(
