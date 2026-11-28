@@ -1,4 +1,4 @@
-import { promptVersion } from "@rakazo/core";
+import { promptVersion } from "@rakazo/core/node/prompt-version";
 
 /** The slice of the data layer this helper needs, so tests can pass a narrow fake. */
 export type RunPromptVersionStore = {
