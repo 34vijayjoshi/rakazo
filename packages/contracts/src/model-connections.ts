@@ -83,6 +83,7 @@ export const ModelSettingsSchema = z
     images: z.boolean().optional(),
     maxImagesPerPrompt: z.number().int().min(1).max(1000).optional(),
     reasoning: z.boolean().optional(),
+    thinkingLevel: ThinkingLevelSchema.optional(),
   })
   .refine((value) => modelOutputLeavesInputRoom(value.maxTokens, value.contextWindow), {
     message: "Maximum output tokens must leave room for input",

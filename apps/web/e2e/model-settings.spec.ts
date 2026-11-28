@@ -311,7 +311,8 @@ test("connects, lists, and uses an OpenAI-compatible endpoint", async ({ page },
     await page.getByRole("menuitem", { name: "Manage model", exact: true }).click();
     const modelSettings = page.getByTestId("model-settings-page");
     await expect(modelSettings).toContainText(LOCAL_MODEL_ID);
-    await modelSettings.getByRole("checkbox", { name: "Supports thinking" }).check();
+    await modelSettings.getByRole("combobox", { name: "Thinking", exact: true }).click();
+    await page.getByRole("option", { name: "Max", exact: true }).click();
     await modelSettings.getByLabel("Context limit").fill("200000");
     await modelSettings.getByRole("button", { name: "Save", exact: true }).click();
     await expect(modelSettings.getByText("Saved.", { exact: true })).toBeVisible();

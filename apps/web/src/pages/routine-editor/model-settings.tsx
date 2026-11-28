@@ -1,6 +1,11 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { ModelCatalogEntry, ModelCredential } from "@rakazo/contracts";
-import { credentialForModel, modelThinkingLevels } from "@rakazo/core";
+import {
+  credentialForModel,
+  modelDefaultThinkingLevel,
+  modelThinkingLevels,
+  savedThinkingLevel,
+} from "@rakazo/core";
 import {
   Button,
   NativeSelect,
@@ -57,7 +62,11 @@ export function RoutineModelSettings({
     selectedEntry,
     selectedModel?.modelId,
   ).filter((level) => level !== "off");
-  const defaultThinkingLevel = selectedCredential?.thinkingLevel ?? "medium";
+  const defaultThinkingLevel = modelDefaultThinkingLevel(
+    selectedCredential,
+    selectedModel?.modelId,
+    thinkingOptions,
+  );
 
   return (
     <Popover>

@@ -15,7 +15,7 @@ import {
   serializeModelSecret,
   toOAuthCredential,
 } from "@rakazo/adapters";
-import { redactSecrets } from "@rakazo/core";
+import { redactSecrets, savedThinkingLevel } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { findModelCredential, recordUsage } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
@@ -286,7 +286,14 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       provider,
     );
     const parsed = auth.secret;
-    const limit = parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {};
+    const limit = {
+      ...(parsed.maxTokens !== undefined ? { maxTokens: parsed.maxTokens } : {}),
+      thinkingLevel: savedThinkingLevel(
+        undefined,
+        { modelId: credential.defaultModel, thinkingLevel: credential.thinkingLevel },
+        modelId,
+      ),
+    };
     const context =
       parsed.kind === "oauth"
         ? {}
