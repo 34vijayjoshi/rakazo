@@ -135,26 +135,6 @@ describe("toolRequiresApproval", () => {
     expect(toolResultTaintsRun("app_set_default_model")).toBe(true);
   });
 
-  it("never lets a rule or auto-review skip a default-model card", () => {
-    for (const mode of ["never", "auto", "ask"] as const) {
-      expect(
-        planActionGate({
-          resolved: {
-            decision: "allow",
-            source: "always_allow",
-            matchingRules: [],
-            decisiveRules: [],
-          },
-          mode,
-          mandatory: true,
-          steerable: false,
-          consequential: true,
-          checkerConfigured: true,
-        }),
-      ).toBe(mode === "never" ? "allow" : "ask");
-    }
-  });
-
   it("treats grouping and scheduling other bots as ordinary approvals that Never ask skips", () => {
     for (const name of ["create_group", "update_group", "create_child_routine"]) {
       expect(toolRequiresApproval(name, false)).toBe(true);
@@ -574,6 +554,15 @@ describe("planActionGate", () => {
       expect(gate(mode, { purchase: true, resolved: allowed })).toBe("ask");
       expect(gate(mode, { purchase: true, mandatory: true, steerable: true })).toBe("ask");
       expect(gate(mode, { purchase: true, resolved: blocked })).toBe("deny");
+    }
+  });
+
+  it("asks for an always-ask action in every mode, past an allow rule, and still refuses a block", () => {
+    for (const mode of ["never", "auto", "ask"] as const) {
+      expect(gate(mode, { alwaysAsk: true, consequential: false })).toBe("ask");
+      expect(gate(mode, { alwaysAsk: true, resolved: allowed })).toBe("ask");
+      expect(gate(mode, { alwaysAsk: true, mandatory: true, steerable: true })).toBe("ask");
+      expect(gate(mode, { alwaysAsk: true, resolved: blocked })).toBe("deny");
     }
   });
 

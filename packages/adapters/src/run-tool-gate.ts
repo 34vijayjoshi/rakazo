@@ -292,9 +292,6 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     walletAsk ||
-    // The default model and the subagent role decide what every bot or every helper runs.
-    // Changing either is a security-boundary change, so no approval mode may skip its card.
-    name === "app_set_default_model" ||
     commandWatch ||
     siteGate === "new" ||
     memoryWriteGated ||
@@ -314,7 +311,6 @@ export async function gateToolCall(
     commandWatch ||
     scheduleNamesNewSite ||
     toolRequiresExplicitApproval(name) ||
-    name === "app_set_default_model" ||
     // A memory write is a standing instruction, so a run outside text may have
     // steered must never reach it without the owner — including in Never ask,
     // where the steerable flag below is what refuses it.
@@ -406,9 +402,12 @@ export async function gateToolCall(
         reviewOnly: connectorReadGated,
         checkerConfigured,
         newDestination: siteGate === "new",
-        // A wallet fill asks in every mode too, like a purchase: the plan's
+        // The wallet fill asks in every mode too, like a purchase: the plan's
         // purchase flag is what makes a call ask even when the space never asks.
         purchase: paying || walletAsk,
+        // The account default routes every bot without its own model, so even Never ask
+        // must put this owner-only change in front of the owner.
+        alwaysAsk: name === "app_set_default_model",
       });
   // Nobody is there to approve a purchase a webhook run reaches.
   if (paying && run.trigger === "webhook" && plan !== "deny") {
