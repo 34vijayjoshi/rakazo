@@ -402,9 +402,12 @@ export async function gateToolCall(
         reviewOnly: connectorReadGated,
         checkerConfigured,
         newDestination: siteGate === "new",
-        // A wallet fill asks in every mode too, like a purchase: the plan's
+        // The wallet fill asks in every mode too, like a purchase: the plan's
         // purchase flag is what makes a call ask even when the space never asks.
         purchase: paying || walletAsk,
+        // The account default routes every bot without its own model, so even Never ask
+        // must put this owner-only change in front of the owner.
+        alwaysAsk: name === "app_set_default_model",
       });
   // Nobody is there to approve a purchase a webhook run reaches.
   if (paying && run.trigger === "webhook" && plan !== "deny") {

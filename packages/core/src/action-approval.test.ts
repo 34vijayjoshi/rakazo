@@ -557,6 +557,15 @@ describe("planActionGate", () => {
     }
   });
 
+  it("asks for an always-ask action in every mode, past an allow rule, and still refuses a block", () => {
+    for (const mode of ["never", "auto", "ask"] as const) {
+      expect(gate(mode, { alwaysAsk: true, consequential: false })).toBe("ask");
+      expect(gate(mode, { alwaysAsk: true, resolved: allowed })).toBe("ask");
+      expect(gate(mode, { alwaysAsk: true, mandatory: true, steerable: true })).toBe("ask");
+      expect(gate(mode, { alwaysAsk: true, resolved: blocked })).toBe("deny");
+    }
+  });
+
   it("runs reads in every mode", () => {
     for (const mode of ["never", "auto", "ask"] as const) {
       expect(gate(mode, { consequential: false })).toBe("allow");
