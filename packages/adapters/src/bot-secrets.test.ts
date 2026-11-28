@@ -1,8 +1,8 @@
 import type { BotSecretDestination } from "@rakazo/contracts";
 import { BOT_SECRET_ORIGIN_MISSING_MESSAGE, encodeLoginSecret } from "@rakazo/contracts";
-import { installAuditEventStore } from "@rakazo/db";
 import { redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { installAuditEventStore } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -221,7 +221,9 @@ describe("authenticated secret requests", () => {
           finish: async (result: unknown) => result,
         } as never,
       );
-    expect(await send(false)).toEqual({ error: expect.stringContaining("private network address") });
+    expect(await send(false)).toEqual({
+      error: expect.stringContaining("private network address"),
+    });
     expect(fetch).not.toHaveBeenCalled();
     expect(await send(true)).toEqual({ status: 200, body: { ok: true }, truncated: false });
     const [, init] = fetch.mock.calls[0] as [string, RequestInit | undefined];
