@@ -13,6 +13,8 @@ export const DIAGRAM_SCRIPT_PATH = "/api/v1/assets/mermaid.js";
 
 const require = createRequire(import.meta.url);
 
+declare const __RAKAZO_PAGE_RUNTIME__: string;
+
 type Script = { body: Uint8Array<ArrayBuffer>; etag: string; cacheControl: string };
 
 function cachedScript(load: () => Promise<Script>): () => Promise<Script> {
@@ -39,7 +41,11 @@ const loadDiagramScript = cachedScript(async () => {
 // Built once per process. Revalidated on every use, so a page never renders with a kit older
 // than the server that checked it.
 const loadPageRuntime = cachedScript(async () => {
-  const body = new TextEncoder().encode(await buildPageRuntime());
+  const runtime =
+    typeof __RAKAZO_PAGE_RUNTIME__ === "string"
+      ? __RAKAZO_PAGE_RUNTIME__
+      : await buildPageRuntime();
+  const body = new TextEncoder().encode(runtime);
   const hash = createHash("sha256").update(body).digest("base64url").slice(0, 22);
   return { body, etag: `"page-runtime-${hash}"`, cacheControl: "public, no-cache" };
 });

@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { ARCResult } from "mailauth";
 import type { Address } from "postal-mime";
-import { htmlToPlainText } from "./keyless-http-web.js";
 import { sliceWellFormed } from "./utf8.js";
 
 /** Largest raw message accepted, the size common mail relays deliver. */
@@ -174,9 +173,11 @@ export async function readInboundEmail(
 
   // A huge HTML part is cut first: the bot only ever sees the first INBOUND_EMAIL_TEXT_MAX_CHARS
   // of its text.
-  const body =
-    email.text?.trim() ||
-    (email.html ? htmlToPlainText(email.html.slice(0, INBOUND_EMAIL_TEXT_MAX_CHARS * 10)) : "");
+  let body = email.text?.trim() ?? "";
+  if (!body && email.html) {
+    const { htmlToPlainText } = await import("./keyless-http-web.js");
+    body = await htmlToPlainText(email.html.slice(0, INBOUND_EMAIL_TEXT_MAX_CHARS * 10));
+  }
   const text =
     body.length > INBOUND_EMAIL_TEXT_MAX_CHARS
       ? `${sliceWellFormed(body, INBOUND_EMAIL_TEXT_MAX_CHARS)}\n[…]`
