@@ -449,6 +449,32 @@ describe("configured artifact upload limit", () => {
       );
       put.mockClear();
     }
+    for (const [name, mimeType, expected] of [
+      [
+        "Invoice.docm",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "Invoice.docx",
+      ],
+      [
+        "deck.pptm",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "deck.pptx",
+      ],
+    ] as const) {
+      await expect(
+        createOwnedArtifact(deps, actor, {
+          botId: "bot-1",
+          name,
+          mimeType,
+          contentBase64: "YXJjaGl2ZQ==",
+        }),
+      ).rejects.toBe(reachedStorage);
+      expect(put).toHaveBeenCalledWith(
+        expect.objectContaining({ name: expected, mimeType }),
+        expect.anything(),
+      );
+      put.mockClear();
+    }
     await expect(
       createOwnedArtifact(deps, actor, {
         botId: "bot-1",

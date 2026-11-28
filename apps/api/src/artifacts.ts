@@ -13,6 +13,7 @@ import {
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
+  attachmentStoredName,
   decodeAttachmentBase64,
   inferAttachmentMimeType,
   messageBlockForArtifact,
@@ -133,6 +134,8 @@ async function storeOwnedArtifact(
   },
 ) {
   const { mimeType, bytes } = input;
+  // Keep the stored extension aligned with the validated Office MIME type.
+  input = { ...input, name: attachmentStoredName(input.name, mimeType) };
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");

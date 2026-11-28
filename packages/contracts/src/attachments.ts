@@ -44,6 +44,9 @@ export const ATTACHMENT_FILE_MIME_TYPES = [
   "text/csv",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  // Macro-free Word and PowerPoint only; legacy and macro-enabled formats stay refused.
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/html",
   "application/json",
   ...ATTACHMENT_ARCHIVE_MIME_TYPES,
