@@ -6,6 +6,7 @@ import {
   hasHostedModelCredits,
   hostedModelCreditObserver,
   parseModelSecret,
+  persistRefreshedModelCredential,
   refreshStoredModelCredential,
   resolveMemberMainModel,
   resolveStoredModelAuth,
@@ -269,31 +270,12 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
       where: { id: credential.secretId, userId: bot.userId, spaceId: null },
     });
     if (!secret) return null;
-    const persist = async (plaintext: string) => {
-      const stored = await this.deps.secrets.put(
-        plaintext,
-        {
-          operationId: "team-chat-judge-credential",
-          traceId: "team-chat-judge-credential",
-          spaceId: bot.spaceId,
-          userId: bot.userId,
-          botId: bot.id,
-          signal: new AbortController().signal,
-        },
-        { recordId: secret.id },
-      );
-      await this.deps.prisma.secret.update({
-        where: { id: secret.id },
-        data: { ciphertext: stored.ciphertext },
-      });
-    };
     const plaintext = await this.deps.secrets.load(secret.ciphertext, secret.id);
     const retire = retireToReconnectMarker(
       this.deps.prisma,
       this.deps.secrets,
       { userId: bot.userId, spaceId: bot.spaceId },
       credential,
-      parseModelSecret(plaintext).maxTokens,
     );
     const auth = await resolveStoredModelAuth(
       this.deps.prisma,
@@ -320,15 +302,12 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
           ...limit,
           oauth: {
             credential: { ...parsed.credential },
-            persist: async (credential) => {
-              await persist(
-                serializeModelSecret({
-                  kind: "oauth",
-                  credential: toOAuthCredential(credential),
-                  ...limit,
-                }),
-              );
-            },
+            persist: persistRefreshedModelCredential(
+              this.deps.prisma,
+              this.deps.secrets,
+              scope,
+              secret.id,
+            ),
             refresh: refreshStoredModelCredential(
               this.deps.prisma,
               this.deps.secrets,

@@ -20,7 +20,7 @@ import type { ExecutorDeps } from "./executor-deps.js";
 import type { FleetPrepareDeps } from "./fleet-tools.js";
 import {
   kickModelCredentialRefresh,
-  persistStoredModelSecret,
+  persistRefreshedModelCredential,
   refreshStoredModelCredential,
   resolveStoredModelAuth,
   retireToReconnectMarker,
@@ -47,10 +47,9 @@ import {
   validateConnectedModelChoice,
   validateModelAuthAvailability,
 } from "./model-selection.js";
-import { compatibleModelSeesImages } from "./model-vision.js";
+import { connectionModelSettings } from "./model-settings.js";
 import { assertAllowedOpenAiCompatibleUrl } from "./openai-compatible-url.js";
 import { codexLiveModel } from "./pi-codex-catalog.js";
-import { toOAuthCredential } from "./pi-credentials.js";
 import { LOCAL_PROVIDER_ID } from "./pi-local-provider.js";
 import { CHATGPT_OAUTH_PROVIDER, isRetiredModelCredentialError } from "./pi-oauth.js";
 
@@ -261,12 +260,14 @@ function overlayConnectionLimits<T extends StoredModelSecret>(
   if (secret.kind === "oauth") {
     return {
       ...secret,
+      models: active.models,
       ...(active.maxTokens !== undefined ? { maxTokens: active.maxTokens } : {}),
     };
   }
   if (secret.kind === "api_key" && active.kind !== "oauth") {
     return {
       ...secret,
+      models: active.models,
       ...(active.maxTokens !== undefined ? { maxTokens: active.maxTokens } : {}),
       cacheCapabilities: active.cacheCapabilities,
       contextWindow: active.contextWindow,
@@ -312,7 +313,6 @@ async function resolveModelKeyMaterial(
   contextWindow?: number;
   reasoning?: boolean;
   maxTokens?: number;
-  thinkingLevel?: AgentRunRequest["model"]["thinkingLevel"];
   acceptsImages?: boolean;
   maxImagesPerPrompt?: number;
   oauth?: AgentModelOAuthCredential;
@@ -376,18 +376,11 @@ async function resolveModelKeyMaterial(
           plaintext = serializeModelSecret({ ...activeSecret, apiKey: entrySecret.key });
         }
       }
-      const persist = persistStoredModelSecret(
-        deps.prisma,
-        deps.secretStore,
-        { userId, spaceId },
-        row.id,
-      );
       const retire = retireToReconnectMarker(
         deps.prisma,
         deps.secretStore,
         { userId, spaceId },
         effectiveCredential,
-        activeSecret?.maxTokens ?? parseModelSecret(plaintext).maxTokens,
       );
       const resolveAuth = () =>
         resolveStoredModelAuth(
@@ -448,11 +441,8 @@ async function resolveModelKeyMaterial(
           throw new UnavailableModelForAuthError((error as Error).message);
         }
       }
-      const acceptsImages =
-        credential.provider === OPENAI_COMPATIBLE_PROVIDER_ID &&
-        resolved.secret.kind === "openai_compatible"
-          ? compatibleModelSeesImages(credential, resolved.secret, modelId)
-          : liveCodex?.supportsImages;
+      const settings = connectionModelSettings(resolved.secret, provider, modelId, credential);
+      const acceptsImages = liveCodex?.supportsImages ?? settings.images;
       const accountId = resolved.secret.kind === "api_key" ? resolved.secret.accountId : undefined;
       const gatewayId = resolved.secret.kind === "api_key" ? resolved.secret.gatewayId : undefined;
       cloudflareProviderEnv({ provider, accountId, gatewayId });
@@ -467,48 +457,19 @@ async function resolveModelKeyMaterial(
         allowPrivateEndpoint,
         cacheCapabilities:
           resolved.secret.kind !== "oauth" ? resolved.secret.cacheCapabilities : undefined,
-        contextWindow: resolved.secret.kind !== "oauth" ? resolved.secret.contextWindow : undefined,
-        reasoning:
-          resolved.secret.kind === "openai_compatible" ? resolved.secret.reasoning : undefined,
-        maxTokens: resolved.secret.maxTokens,
-        thinkingLevel:
-          resolved.secret.kind === "openai_compatible" ? resolved.secret.thinkingLevel : undefined,
+        contextWindow: settings.contextWindow,
+        reasoning: settings.reasoning,
+        maxTokens: settings.maxTokens,
         acceptsImages,
-        maxImagesPerPrompt:
-          resolved.secret.kind === "openai_compatible"
-            ? resolved.secret.maxImagesPerPrompt
-            : undefined,
+        maxImagesPerPrompt: settings.maxImagesPerPrompt,
         oauth,
         persistOAuth: oauth
-          ? async (next) => {
-              await withModelCredentialLock(secretId, async () => {
-                const currentRow = await deps.prisma.secret.findFirst({
-                  where: { id: secretId, userId, spaceId: null },
-                });
-                if (!currentRow) return;
-                const current = parseModelSecret(
-                  await deps.secretStore.load(currentRow.ciphertext, currentRow.id),
-                );
-                if (current.kind === "oauth" && !current.reconnectRequired) {
-                  const stored = current.credential;
-                  if (stored.expires > next.expires) return;
-                  if (
-                    stored.access === next.access &&
-                    stored.refresh === next.refresh &&
-                    stored.expires === next.expires
-                  ) {
-                    return;
-                  }
-                }
-                await persist(
-                  serializeModelSecret({
-                    kind: "oauth",
-                    credential: toOAuthCredential(next),
-                    ...(current.maxTokens !== undefined ? { maxTokens: current.maxTokens } : {}),
-                  }),
-                );
-              });
-            }
+          ? persistRefreshedModelCredential(
+              deps.prisma,
+              deps.secretStore,
+              { userId, spaceId },
+              secretId,
+            )
           : undefined,
         refreshOAuth: oauth
           ? refreshStoredModelCredential(
@@ -647,9 +608,7 @@ export async function resolveConnectedRunModel(
         ? thinkingLevel
         : credential?.defaultModel === modelId
           ? credential?.thinkingLevel
-          : null) as AgentRunRequest["model"]["thinkingLevel"]) ??
-      resolved.thinkingLevel ??
-      null,
+          : null) as AgentRunRequest["model"]["thinkingLevel"]) ?? null,
   };
 }
 
@@ -717,6 +676,6 @@ export async function resolveRunModel(
     provider,
     id,
     ...resolvedModelRunFields(resolved),
-    thinkingLevel: thinkingLevel ?? resolved.thinkingLevel ?? null,
+    thinkingLevel: thinkingLevel ?? null,
   };
 }
