@@ -1,10 +1,11 @@
-import type { AdapterContext, DecisionQuestion } from "@rakazo/adapter-kit";
+import type { AdapterContext, DecisionQuestion, DecisionRequest } from "@rakazo/adapter-kit";
 import { redactSecrets } from "@rakazo/core";
 import type { ConfiguredDecision } from "./configured-decision.js";
 
 const MAX_QUESTIONS = 20;
 const REDACTED = "[redacted]";
-const SECRET_VALUE = /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
+const SECRET_VALUE =
+  /(sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----)/g;
 
 /**
  * Runs the `decide` builtin tool against the deployment's decision provider.
@@ -22,8 +23,13 @@ export async function decisionFromTool(
   const questions = parseQuestions(args.questions);
   if ("error" in questions) return questions;
   try {
+    const request: DecisionRequest = {
+      model: decisions.model,
+      state,
+      questions: questions.record,
+    };
     const result = await decisions.provider.decide(
-      { model: decisions.model, state: redactSecretsForDecision(state, runSecrets), questions: questions.record },
+      redactSecretsForDecision(request, runSecrets),
       context,
     );
     return { model: result.model, answers: result.answers };
@@ -39,15 +45,27 @@ function parseState(raw: unknown): Record<string, unknown> | undefined {
   return undefined;
 }
 
-/** Secrets in scope for a run must never leave the deployment inside a decision state. */
-function redactSecretsForDecision(
-  state: Record<string, unknown>,
-  runSecrets: readonly string[] | undefined,
-): Record<string, unknown> {
-  const serialized = JSON.stringify(state, (_key, value: unknown) =>
-    typeof value === "string" ? tokenShapeRedaction(value) : value,
-  );
-  return JSON.parse(redactSecrets(serialized ?? "{}", runSecrets ?? [])) as Record<string, unknown>;
+/** Secrets in scope for a run must never leave the deployment inside a decision request. */
+function redactSecretsForDecision<T>(value: T, secrets: readonly string[]): T {
+  return redactDecisionValue(value, secrets) as T;
+}
+
+function redactDecisionValue(value: unknown, secrets: readonly string[]): unknown {
+  if (typeof value === "string") return redactDecisionText(value, secrets);
+  if (Array.isArray(value)) return value.map((item) => redactDecisionValue(item, secrets));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, item]) => [
+        redactDecisionText(key, secrets),
+        redactDecisionValue(item, secrets),
+      ]),
+    );
+  }
+  return value;
+}
+
+function redactDecisionText(value: string, secrets: readonly string[]): string {
+  return tokenShapeRedaction(redactSecrets(value, secrets));
 }
 
 function tokenShapeRedaction(value: string): string {

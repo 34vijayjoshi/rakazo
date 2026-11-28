@@ -2,7 +2,7 @@ import type { AdapterContext, DecisionProvider, DecisionRequest } from "@rakazo/
 import { describe, expect, it } from "vitest";
 import { decisionFromTool } from "./decision-tools.js";
 
-const baseContext: AdapterContext = {
+const context: AdapterContext = {
   operationId: "decide",
   traceId: "trace",
   userId: "user",
@@ -10,7 +10,6 @@ const baseContext: AdapterContext = {
   runId: "run",
   signal: new AbortController().signal,
 };
-const context = baseContext;
 
 function fakeProvider() {
   const calls: DecisionRequest[] = [];
@@ -129,6 +128,34 @@ describe("decisionFromTool", () => {
       questions: [{ name: "route", question: "Pick one", options: ["support", "sales"] }],
     });
     expect(calls[0]?.state).toEqual({ text: "api key [redacted] in the text" });
+  });
+
+  it("redacts escaped run secrets from state keys and question text", async () => {
+    const { provider, calls } = fakeProvider();
+    const secret = 'run"secret\\123\nnext';
+    await decisionFromTool(
+      decisions(provider),
+      context,
+      {
+        state: { [secret]: `prefix ${secret} suffix` },
+        questions: [
+          {
+            name: `route-${secret}`,
+            question: `Use ${secret}?`,
+            options: [{ label: `prefix-${secret}`, description: `Description ${secret}` }, "other"],
+          },
+        ],
+      },
+      [secret],
+    );
+    expect(calls[0]?.state).toEqual({ "[redacted]": "prefix [redacted] suffix" });
+    expect(calls[0]?.questions).toEqual({
+      "route-[redacted]": {
+        type: "choice",
+        instructions: "Use [redacted]?",
+        criteria: { "prefix-[redacted]": "Description [redacted]", other: "other" },
+      },
+    });
   });
 
   it("surfaces provider failures as tool errors", async () => {
