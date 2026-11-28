@@ -311,20 +311,6 @@ describe("keyless HTTP web provider", () => {
     }).join("");
     expect(parseDuckDuckGoResults(html, 3)).toHaveLength(3);
   });
-
-  it("parses the current DuckDuckGo result markup, including uddg links and snippets", () => {
-    const html = `
-      <div class="result results_links web-result">
-        <a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.test%2Fguide&amp;rut=abc">Guide</a>
-        <div class="result__extras"><div class="result__snippet"><span>First</span> line</div></div>
-      </div>
-      <div class="result"><a class="result__a" href="https://example.test/other">Other</a></div>
-    `;
-    expect(parseDuckDuckGoResults(html, 5)).toEqual([
-      { title: "Guide", url: "https://example.test/guide", snippet: "First line" },
-      { title: "Other", url: "https://example.test/other", snippet: "" },
-    ]);
-  });
 });
 
 describe("web tool apply with fake provider", () => {

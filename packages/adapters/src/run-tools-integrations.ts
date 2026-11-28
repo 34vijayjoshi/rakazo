@@ -1,9 +1,8 @@
-import type { ConnectorApp, WebFetchRequest, WebSearchRequest } from "@rakazo/adapter-kit";
+import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
 import { executeCloudAgentTool } from "./cloud-agent-service.js";
-import { CombinedWebProvider } from "./combined-web.js";
 import { collectLogIds } from "./composio-connector.js";
 import { connectApp } from "./connect-app.js";
 import { redactConnectorPayload, sanitizeConnectorError } from "./connector-safety.js";
@@ -19,7 +18,6 @@ import { flushProgress, publishMidTurnNarration, showNarrationStatus } from "./r
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
 import { storeMcpAppHtml } from "./thread-artifacts.js";
 import { webFetchFromTool, webSearchFromTool } from "./web-tools.js";
-import { clampMaxChars, clampMaxResults, clampOffset } from "./web-limits.js";
 
 export async function cloudAgentTool(ctx: RunContext, call: ToolCall) {
   const { deps, run, bot, context } = ctx;
@@ -155,14 +153,8 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
 export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
     const { context } = ctx;
-    const { args } = call;
     const web = ctx.providers.web;
-    const found =
-      web instanceof CombinedWebProvider
-        ? await web.searchWithStatus(argsAsWebSearch(args), context).then(
-            ({ hits, status }) => ({ results: hits, sources: status }),
-          )
-        : await webSearchFromTool(web, context, args);
+    const found = await webSearchFromTool(web, context, call.args);
     // A result's exact URL was chosen by the search index, not by text in this run.
     for (const hit of ("results" in found && found.results) || []) {
       const url = normalizedHttpUrl(hit.url);
@@ -171,17 +163,7 @@ export const integrationTools: ToolHandlers = {
     return call.finish(found);
   },
   async web_fetch(ctx, call) {
-    const { context } = ctx;
-    const { args } = call;
-    const web = ctx.providers.web;
-    const found =
-      web instanceof CombinedWebProvider
-        ? await web.fetchWithStatus(argsAsWebFetch(args), context).then(({ source, ...result }) => ({
-            ...result,
-            source,
-          }))
-        : await webFetchFromTool(web, context, args);
-    return call.finish(found);
+    return call.finish(await webFetchFromTool(ctx.providers.web, ctx.context, call.args));
   },
   async decide(ctx, call) {
     const decisions = ctx.providers.decisions;
@@ -228,18 +210,3 @@ export const integrationTools: ToolHandlers = {
     );
   },
 };
-
-function argsAsWebSearch(args: Record<string, unknown>): WebSearchRequest {
-  const query = String(args.query ?? "").trim();
-  if (!query) return { query };
-  return { query, maxResults: clampMaxResults(args.maxResults), signal: undefined };
-}
-
-function argsAsWebFetch(args: Record<string, unknown>): WebFetchRequest {
-  return {
-    url: String(args.url ?? "").trim(),
-    maxChars: clampMaxChars(args.maxChars),
-    offset: clampOffset(args.offset),
-    signal: undefined,
-  };
-}
