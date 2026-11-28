@@ -1,5 +1,4 @@
 import { registrableDomain } from "@rakazo/core/egress";
-import { JSDOM } from "jsdom";
 import type { ResolveHostname } from "./network-address.js";
 import { fetchSafeWebBytes } from "./web-ssrf.js";
 
@@ -151,7 +150,9 @@ async function resolveFavicon(
     maxBytes: PAGE_MAX_BYTES,
     truncate: true,
   }).catch(() => undefined);
-  const candidates = page ? iconCandidates(new TextDecoder().decode(page.body), page.url) : [];
+  const candidates = page
+    ? await iconCandidates(new TextDecoder().decode(page.body), page.url)
+    : [];
   // After a redirect to another host (x.com to www.x.com, say), the icon lives where the page
   // ended up. That origin already passed the SSRF checks, and the fallback fetch is checked again.
   const fallback = `${page ? new URL(page.url).origin : origin}/favicon.ico`;
@@ -175,7 +176,8 @@ async function resolveFavicon(
 }
 
 /** Icon URLs a page declares, in document order, apple-touch icons after plain ones. SVG is skipped. */
-export function iconCandidates(html: string, pageUrl: string): string[] {
+export async function iconCandidates(html: string, pageUrl: string): Promise<string[]> {
+  const { JSDOM } = await import("jsdom");
   const icons: string[] = [];
   const touchIcons: string[] = [];
   const document = JSDOM.fragment(html);

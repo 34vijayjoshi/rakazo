@@ -20,16 +20,18 @@ const ENTRIES = [
 // every messaging platform needs, not a vendor.
 const OPTIONAL_VENDORS =
   /^(@aws-sdk\/.+|@daytona\/sdk|@e2b\/desktop|novita-sandbox|@composio\/core|@stripe\/link-sdk|@chat-adapter\/(slack|teams|telegram|whatsapp)|@boatdev\/sdk|@boxd-sh\/sdk|@insforge\/instabox-sdk|chat-adapter-sendblue|@axiomhq\/js|@sentry\/node|@alicloud\/.+|@darabonba\/typescript|@kubernetes\/client-node|@larksuiteoapi\/node-sdk|@photon-ai\/chat-adapter-imessage|mppx|railway|@opentelemetry\/(api|sdk-trace|resources|exporter-.+))$/;
-// Packages the bundles load through import() that are not vendor SDKs: an image library, the
-// auth library's own SCIM plugin, the email parser and DKIM check for inbound mail, and the
-// database client, which is also imported statically.
+// Packages the bundles load through import() that are not vendor SDKs: the image library, the
+// auth library's SCIM plugin, the email parser and DKIM check, the database client, and the HTML
+// runtime. The database client is also imported statically.
 const LAZY_NON_VENDORS = [
   "sharp",
   "@better-auth/scim",
   "postal-mime",
   "mailauth",
   "@prisma/client",
+  "jsdom",
 ];
+const EAGER_FORBIDDEN = ["jsdom", "esbuild"];
 // Known static imports still to make lazy. Remove an entry once its SDK loads on demand.
 const PENDING = [
   "@chat-adapter/telegram",
@@ -43,8 +45,10 @@ const PENDING = [
 const staticVendors = new Map();
 // Every package a bundle loads through import(), across all entries.
 const dynamicPackages = new Set();
+// Eager package edges include both import statements and require() calls.
+const staticPackages = new Set();
 for (const entry of ENTRIES) {
-  const options = serverBuildOptions(path.join(root, entry), path.join(root, "dist/check.js"));
+  const options = serverBuildOptions(`./${entry}`, path.join(root, "dist/check.js"));
   const { metafile } = await build({
     ...options,
     absWorkingDir: root,
@@ -62,6 +66,7 @@ for (const entry of ENTRIES) {
       }
       // A require() call loads its package at startup just like a static import.
       if (edge.kind !== "import-statement" && edge.kind !== "require-call") continue;
+      staticPackages.add(name);
       if (OPTIONAL_VENDORS.test(name)) found.add(name);
     }
   }
@@ -88,6 +93,13 @@ test("every pending vendor SDK is still statically imported somewhere", () => {
     PENDING.filter((name) => !anywhere.has(name)),
     [],
     "Now loaded on demand; remove from PENDING",
+  );
+});
+
+test("HTML runtime and page bundler never load eagerly in production bundles", () => {
+  assert.deepEqual(
+    EAGER_FORBIDDEN.filter((name) => staticPackages.has(name)),
+    [],
   );
 });
 
