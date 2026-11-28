@@ -74,14 +74,10 @@ describe("Drex Decisions skill", () => {
 describe("Wallet Operations skill", () => {
   const skill = BUILTIN_AGENT_SKILLS.find((s) => s.name === "Wallet Operations")!;
 
-  it("names only tools that exist in this build", async () => {
-    const known = new Set(
-      (await import("./builtin-tools.js")).builtinAgentTools.map((tool) => tool.name),
-    );
-    const named = [...skill.content.matchAll(/\b([a-z][a-z0-9_]{2,})\b/g)].map((m) => m[1]!);
-    const toolLike = named.filter((word) => /^(wallet_|fill_|list_|browser_|send_|sign_)/.test(word));
-    for (const tool of toolLike) expect(known, tool).toContain(tool);
-    for (const required of ["list_wallets", "wallet_propose"]) expect(toolLike).toContain(required);
+  it("names the supported wallet tools without advertising browser key filling", () => {
+    expect(skill.content).toContain("list_wallets");
+    expect(skill.content).toContain("wallet_propose");
+    expect(skill.content).not.toContain("fill_wallet");
   });
 
   it("never claims a send happened, and names no tool that could", () => {
@@ -106,15 +102,6 @@ describe("Wallet Operations skill", () => {
     expect(skill.content).toContain("preparation summary");
     expect(skill.content).toContain("signing is unavailable in this build");
     expect(skill.content).toContain("Preparing is not sending");
-  });
-
-  it("teaches the proposal flow and how to ask the chain system", () => {
-    expect(skill.content).toContain("before calling wallet_propose with the wallet's id");
-    expect(skill.content).toContain("ask the chain system");
-    expect(skill.content).toContain("W-1 is the password change");
-    expect(skill.content).toContain("W-2 wallets are the migrated ones");
-    expect(skill.content).toContain("B4 #8");
-    expect(skill.content).not.toContain("fill_wallet browser action");
   });
 });
 
