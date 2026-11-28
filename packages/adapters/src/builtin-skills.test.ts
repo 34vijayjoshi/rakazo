@@ -74,6 +74,12 @@ describe("Drex Decisions skill", () => {
 describe("Wallet Operations skill", () => {
   const skill = BUILTIN_AGENT_SKILLS.find((s) => s.name === "Wallet Operations")!;
 
+  it("names the supported wallet tools without advertising browser key filling", () => {
+    expect(skill.content).toContain("list_wallets");
+    expect(skill.content).toContain("wallet_propose");
+    expect(skill.content).not.toContain("fill_wallet");
+  });
+
   it("never claims a send happened, and names no tool that could", () => {
     // Signing and broadcast are not in this build, so the skill must not promise
     // either, and must not name a tool a bot could try to call. These are the
