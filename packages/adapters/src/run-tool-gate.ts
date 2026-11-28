@@ -292,6 +292,9 @@ export async function gateToolCall(
     request.heldForApproval ||
     paying ||
     walletAsk ||
+    // The default model and the subagent role decide what every bot or every helper runs.
+    // Changing either is a security-boundary change, so no approval mode may skip its card.
+    name === "app_set_default_model" ||
     commandWatch ||
     siteGate === "new" ||
     memoryWriteGated ||
@@ -311,6 +314,7 @@ export async function gateToolCall(
     commandWatch ||
     scheduleNamesNewSite ||
     toolRequiresExplicitApproval(name) ||
+    name === "app_set_default_model" ||
     // A memory write is a standing instruction, so a run outside text may have
     // steered must never reach it without the owner — including in Never ask,
     // where the steerable flag below is what refuses it.
