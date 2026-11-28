@@ -153,8 +153,8 @@ export async function callPaidService(ctx: RunContext, call: ToolCall) {
 export const integrationTools: ToolHandlers = {
   async web_search(ctx, call) {
     const { context } = ctx;
-    const { args } = call;
-    const found = await webSearchFromTool(ctx.providers.web, context, args);
+    const web = ctx.providers.web;
+    const found = await webSearchFromTool(web, context, call.args);
     // A result's exact URL was chosen by the search index, not by text in this run.
     for (const hit of ("results" in found && found.results) || []) {
       const url = normalizedHttpUrl(hit.url);
@@ -163,9 +163,7 @@ export const integrationTools: ToolHandlers = {
     return call.finish(found);
   },
   async web_fetch(ctx, call) {
-    const { context } = ctx;
-    const { args } = call;
-    return call.finish(await webFetchFromTool(ctx.providers.web, context, args));
+    return call.finish(await webFetchFromTool(ctx.providers.web, ctx.context, call.args));
   },
   async decide(ctx, call) {
     const decisions = ctx.providers.decisions;
