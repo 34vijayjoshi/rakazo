@@ -25,18 +25,31 @@ export const ATTACHMENT_AUDIO_MIME_TYPES = [
   "audio/mp4",
 ] as const;
 
+export const ATTACHMENT_ARCHIVE_MIME_TYPES = [
+  "application/zip",
+  "application/vnd.rar",
+  "application/x-7z-compressed",
+] as const;
+
 export const ATTACHMENT_FILE_MIME_TYPES = [
   ...ATTACHMENT_AUDIO_MIME_TYPES,
   "video/mp4",
+  "video/quicktime",
+  "video/3gpp",
+  "image/heic",
+  "image/heif",
   "application/pdf",
   "text/plain",
   "text/markdown",
   "text/csv",
   "application/vnd.ms-excel",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  // Macro-free Word and PowerPoint only; legacy and macro-enabled formats stay refused.
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   "text/html",
   "application/json",
-  "application/zip",
+  ...ATTACHMENT_ARCHIVE_MIME_TYPES,
 ] as const;
 
 export const ATTACHMENT_ALLOWED_MIME_TYPES = [
@@ -76,6 +89,10 @@ export function artifactPreviewKind(mimeType: string): ArtifactPreviewKind {
 
 export function isAttachmentAudioMimeType(mimeType: string): boolean {
   return (ATTACHMENT_AUDIO_MIME_TYPES as readonly string[]).includes(mimeType);
+}
+
+export function isAttachmentArchiveMimeType(mimeType: string): boolean {
+  return (ATTACHMENT_ARCHIVE_MIME_TYPES as readonly string[]).includes(mimeType);
 }
 
 export function isAllowedAttachmentMimeType(mimeType: string): mimeType is AttachmentMimeType {

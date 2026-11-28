@@ -4,6 +4,7 @@ import {
   AttachmentValidationError,
   artifactTypeLabel,
   attachmentExtensionForMimeType,
+  attachmentStoredName,
   attachmentsForBot,
   blocksToAgentHistoryText,
   decodeAttachmentBase64,
@@ -64,6 +65,24 @@ describe("attachment helpers", () => {
       expect(inferAttachmentMimeType("clip", reportedType)).toBeNull();
     }
   });
+  it.each([
+    ["mov", "video/quicktime"],
+    ["3gp", "video/3gpp"],
+    ["heic", "image/heic"],
+    ["heif", "image/heif"],
+  ])("infers and round-trips %s phone media as a file", (extension, mimeType) => {
+    for (const reported of [undefined, "", mimeType, "application/octet-stream"]) {
+      expect(inferAttachmentMimeType(`clip.${extension}`, reported)).toBe(mimeType);
+      expect(inferAttachmentMimeType(`CLIP.${extension.toUpperCase()}`, reported)).toBe(mimeType);
+    }
+    expect(attachmentExtensionForMimeType(mimeType)).toBe(`.${extension}`);
+    expect(() => validateAttachmentMimeType(mimeType)).not.toThrow();
+  });
+  it("ignores codec parameters on a reported QuickTime type", () => {
+    expect(inferAttachmentMimeType("x.mov", "video/quicktime; codecs=avc1")).toBe(
+      "video/quicktime",
+    );
+  });
   it("enforces configured limits before and after base64 decoding", () => {
     const limit = 1024 * 1024;
     for (const size of [limit, limit + 1, limit + 3]) {
@@ -75,8 +94,10 @@ describe("attachment helpers", () => {
     expect(decodeAttachmentBase64(larger, 12 * limit).byteLength).toBe(11 * limit);
     expect(() => decodeAttachmentBase64(larger)).toThrow("10 MiB limit");
   });
-  it("accepts zip archives and rejects unsupported mime types and empty payloads", () => {
+  it("accepts archives and rejects unsupported mime types and empty payloads", () => {
     expect(() => validateAttachmentMimeType("application/zip")).not.toThrow();
+    expect(() => validateAttachmentMimeType("application/vnd.rar")).not.toThrow();
+    expect(() => validateAttachmentMimeType("application/x-7z-compressed")).not.toThrow();
     expect(() => validateAttachmentMimeType("application/octet-stream")).toThrow(
       AttachmentValidationError,
     );
@@ -154,6 +175,32 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("notes.md", "application/pdf")).toBe("application/pdf");
   });
 
+  it("accepts Word and PowerPoint files, but not macro-enabled or legacy Office formats", () => {
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const pptx = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+    expect(inferAttachmentMimeType("Brief.DOCX", "")).toBe(docx);
+    expect(inferAttachmentMimeType("deck.pptx", "application/octet-stream")).toBe(pptx);
+    expect(attachmentExtensionForMimeType(docx)).toBe(".docx");
+    expect(attachmentExtensionForMimeType(pptx)).toBe(".pptx");
+    for (const name of ["macro.docm", "macro.pptm", "old.doc", "old.ppt"]) {
+      expect(inferAttachmentMimeType(name, "")).toBeNull();
+    }
+  });
+
+  it("stores an Office file under its type's own extension", () => {
+    const docx = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    expect(attachmentStoredName("Invoice.docm", docx)).toBe("Invoice.docx");
+    expect(attachmentStoredName("Report.DOCX", docx)).toBe("Report.DOCX");
+    expect(attachmentStoredName("notes", docx)).toBe("notes.docx");
+    expect(
+      attachmentStoredName(
+        "deck.pptm",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      ),
+    ).toBe("deck.pptx");
+    expect(attachmentStoredName("script.py", "text/plain")).toBe("script.py");
+  });
+
   it("keeps a CSV a CSV when Windows reports it as an Excel file", () => {
     expect(inferAttachmentMimeType("sales.csv", "application/vnd.ms-excel")).toBe("text/csv");
     expect(inferAttachmentMimeType("SALES.CSV", "application/vnd.ms-excel")).toBe("text/csv");
@@ -178,6 +225,44 @@ describe("attachment helpers", () => {
     expect(inferAttachmentMimeType("archive.ZIP", reportedType)).toBe("application/zip");
     expect(attachmentExtensionForMimeType("application/zip")).toBe(".zip");
   });
+
+  it.each([
+    [
+      "rar",
+      "application/vnd.rar",
+      [
+        undefined,
+        "",
+        "application/vnd.rar",
+        "application/x-rar-compressed",
+        "application/x-rar",
+        "application/rar",
+        "application/octet-stream",
+      ],
+    ],
+    [
+      "7z",
+      "application/x-7z-compressed",
+      [
+        undefined,
+        "",
+        "application/x-7z-compressed",
+        "application/x-7z",
+        "application/octet-stream",
+      ],
+    ],
+  ])(
+    "infers %s archive attachments across reported types",
+    (extension, mimeType, reportedTypes) => {
+      for (const reportedType of reportedTypes) {
+        expect(inferAttachmentMimeType(`archive.${extension}`, reportedType)).toBe(mimeType);
+        expect(inferAttachmentMimeType(`ARCHIVE.${extension.toUpperCase()}`, reportedType)).toBe(
+          mimeType,
+        );
+      }
+      expect(attachmentExtensionForMimeType(mimeType)).toBe(`.${extension}`);
+    },
+  );
 
   it("scopes current-turn images to user-triggered runs", () => {
     const messages = [
@@ -491,6 +576,8 @@ describe("artifactTypeLabel", () => {
     expect(artifactTypeLabel("text/markdown")).toBe("MD");
     expect(artifactTypeLabel("application/pdf")).toBe("PDF");
     expect(artifactTypeLabel("image/png")).toBe("PNG");
+    expect(artifactTypeLabel("application/vnd.rar")).toBe("RAR");
+    expect(artifactTypeLabel("application/x-7z-compressed")).toBe("7Z");
     expect(
       artifactTypeLabel("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
     ).toBe("XLSX");

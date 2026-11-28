@@ -7,11 +7,13 @@ import {
   ATTACHMENT_MAX_BYTES,
   attachmentMaxCount,
   attachmentSizeLabel,
+  isAttachmentArchiveMimeType,
   isAttachmentAudioMimeType,
   MCP_APP_MIME_TYPE,
 } from "@rakazo/contracts";
 import {
   AttachmentValidationError,
+  attachmentStoredName,
   decodeAttachmentBase64,
   inferAttachmentMimeType,
   messageBlockForArtifact,
@@ -42,7 +44,8 @@ export async function createOwnedArtifact(
   if (replayed) return createdArtifact(replayed);
   const inferredType = inferAttachmentMimeType(input.name, input.mimeType);
   const mimeType =
-    inferredType && (inferredType === "application/zip" || isAttachmentAudioMimeType(inferredType))
+    inferredType &&
+    (isAttachmentArchiveMimeType(inferredType) || isAttachmentAudioMimeType(inferredType))
       ? inferredType
       : input.mimeType;
   validateAttachmentMimeType(mimeType);
@@ -131,6 +134,8 @@ async function storeOwnedArtifact(
   },
 ) {
   const { mimeType, bytes } = input;
+  // Keep the stored extension aligned with the validated Office MIME type.
+  input = { ...input, name: attachmentStoredName(input.name, mimeType) };
   const context = createAdapterContext(actor, input.botId, `artifact-create:${input.botId}`);
   const stored = await deps.artifacts.put({ name: input.name, mimeType, bytes }, context);
   const hash = createHash("sha256").update(bytes).digest("hex");

@@ -324,6 +324,10 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".ogg": "audio/ogg",
   ".m4a": "audio/mp4",
   ".mp4": "video/mp4",
+  ".mov": "video/quicktime",
+  ".3gp": "video/3gpp",
+  ".heic": "image/heic",
+  ".heif": "image/heif",
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".png": "image/png",
@@ -336,10 +340,14 @@ const EXTENSION_MIME_TYPES: Record<string, AttachmentMimeType> = {
   ".csv": "text/csv",
   ".xls": "application/vnd.ms-excel",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
   ".html": "text/html",
   ".htm": "text/html",
   ".json": "application/json",
   ".zip": "application/zip",
+  ".rar": "application/vnd.rar",
+  ".7z": "application/x-7z-compressed",
 };
 
 const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
@@ -348,6 +356,10 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "audio/ogg": ".ogg",
   "audio/mp4": ".m4a",
   "video/mp4": ".mp4",
+  "video/quicktime": ".mov",
+  "video/3gpp": ".3gp",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
   "image/jpeg": ".jpg",
   "image/png": ".png",
   "image/webp": ".webp",
@@ -358,9 +370,13 @@ const MIME_TYPE_EXTENSIONS: Record<AttachmentMimeType, string> = {
   "text/csv": ".csv",
   "application/vnd.ms-excel": ".xls",
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
   "text/html": ".html",
   "application/json": ".json",
   "application/zip": ".zip",
+  "application/vnd.rar": ".rar",
+  "application/x-7z-compressed": ".7z",
 };
 
 /** Short file-type badge, as a file's extension reads ("TXT", "MD", "PDF"). */
@@ -375,12 +391,17 @@ export function inferAttachmentMimeType(
   name: string,
   reportedType?: string,
 ): AttachmentMimeType | null {
-  if (
-    reportedType === "application/x-zip-compressed" ||
-    reportedType === "application/x-zip" ||
-    reportedType === "multipart/x-zip"
-  ) {
-    return "application/zip";
+  const archiveAliases: Record<string, AttachmentMimeType> = {
+    "application/x-zip-compressed": "application/zip",
+    "application/x-zip": "application/zip",
+    "multipart/x-zip": "application/zip",
+    "application/x-rar-compressed": "application/vnd.rar",
+    "application/x-rar": "application/vnd.rar",
+    "application/rar": "application/vnd.rar",
+    "application/x-7z": "application/x-7z-compressed",
+  };
+  if (reportedType && Object.hasOwn(archiveAliases, reportedType)) {
+    return archiveAliases[reportedType]!;
   }
   const audioAliases: Record<string, AttachmentMimeType> = {
     "audio/mp3": "audio/mpeg",
@@ -408,6 +429,22 @@ export function inferAttachmentMimeType(
 
 export function attachmentExtensionForMimeType(mimeType: string): string {
   return isAllowedAttachmentMimeType(mimeType) ? MIME_TYPE_EXTENSIONS[mimeType] : "";
+}
+
+const OFFICE_MIME_TYPES: ReadonlySet<string> = new Set([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+]);
+
+/** Keep Office downloads under the extension matching their validated MIME type. */
+export function attachmentStoredName(name: string, mimeType: string): string {
+  if (!OFFICE_MIME_TYPES.has(mimeType)) return name;
+  const extension = attachmentExtensionForMimeType(mimeType);
+  if (name.toLowerCase().endsWith(extension)) return name;
+  const dot = name.lastIndexOf(".");
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  return `${stem}${extension}`;
 }
 
 /** Where a run copies an attached file in the bot's workspace; history tools report the same path. */
