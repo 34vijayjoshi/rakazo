@@ -15,6 +15,23 @@ export type CombinedWebOptions = {
   fallback: WebProvider;
 };
 
+/** One source's outcome, so a failed side is visible instead of silently dropped. */
+export type CombinedWebSourceStatus = "ok" | "empty" | "failed";
+
+export type CombinedWebStatus = {
+  primary: CombinedWebSourceStatus | undefined;
+  fallback: CombinedWebSourceStatus;
+  /** Consecutive calls whose primary side failed; a broken key must not look like a quiet web. */
+  primaryFailures: number;
+};
+
+export type CombinedWebSearchResult = {
+  hits: WebSearchHit[];
+  status: CombinedWebStatus;
+};
+
+export type CombinedWebFetchResult = WebFetchResult & { source: "primary" | "fallback" };
+
 /**
  * Combined web backend: with a primary configured, search runs both sides and
  * merges their hits (primary first, duplicates removed), keeping up to twice
@@ -25,10 +42,17 @@ export type CombinedWebOptions = {
 export class CombinedWebProvider implements WebProvider {
   private readonly primary?: WebProvider;
   private readonly fallback: WebProvider;
+  private primaryFailures = 0;
+  private status: CombinedWebStatus = { primary: undefined, fallback: "ok", primaryFailures: 0 };
 
   constructor(options: CombinedWebOptions) {
     this.primary = options.primary;
     this.fallback = options.fallback;
+  }
+
+  /** Per-source status of the last call, for the tool result and diagnostics. */
+  lastStatus(): CombinedWebStatus {
+    return { ...this.status, primaryFailures: this.primaryFailures };
   }
 
   describe() {
@@ -47,7 +71,23 @@ export class CombinedWebProvider implements WebProvider {
   }
 
   async search(request: WebSearchRequest, context: AdapterContext): Promise<WebSearchHit[]> {
-    if (!this.primary) return this.fallback.search(request, context);
+    return (await this.searchWithStatus(request, context)).hits;
+  }
+
+  /** Search that reports each source's outcome alongside the merged hits. */
+  async searchWithStatus(
+    request: WebSearchRequest,
+    context: AdapterContext,
+  ): Promise<CombinedWebSearchResult> {
+    if (!this.primary) {
+      const hits = await this.fallback.search(request, context);
+      this.status = {
+        primary: undefined,
+        fallback: hits.length ? "ok" : "empty",
+        primaryFailures: this.primaryFailures,
+      };
+      return { hits, status: this.lastStatus() };
+    }
     const maxResults = clampMaxResults(request.maxResults);
     // Each side answers for the count alone, then the merge keeps room for both. A primary page
     // that fills the request must not hide the fallback's unique hits, which is what the research
@@ -58,6 +98,12 @@ export class CombinedWebProvider implements WebProvider {
       this.fallback.search(sideRequest, context),
     ]);
     if (primary.status === "rejected" && fallback.status === "rejected") throw fallback.reason;
+    this.primaryFailures = primary.status === "rejected" ? this.primaryFailures + 1 : 0;
+    this.status = {
+      primary: sourceStatus(primary),
+      fallback: sourceStatus(fallback),
+      primaryFailures: this.primaryFailures,
+    };
     const merged: WebSearchHit[] = [];
     const seen = new Set<string>();
     // Both sides are read in full before the cap applies, so uniques are never cut short by where
@@ -71,17 +117,37 @@ export class CombinedWebProvider implements WebProvider {
         merged.push(hit);
       }
     }
-    return merged.slice(0, maxResults * 2);
+    return { hits: merged.slice(0, maxResults * 2), status: this.lastStatus() };
   }
 
   async fetch(request: WebFetchRequest, context: AdapterContext): Promise<WebFetchResult> {
-    if (!this.primary) return this.fallback.fetch(request, context);
+    const { source: _source, ...result } = await this.fetchWithStatus(request, context);
+    return result;
+  }
+
+  /** Fetch that names which source answered and reports a primary error instead of hiding it. */
+  async fetchWithStatus(
+    request: WebFetchRequest,
+    context: AdapterContext,
+  ): Promise<CombinedWebFetchResult> {
+    if (!this.primary) return { ...(await this.fallback.fetch(request, context)), source: "fallback" };
     try {
-      return await this.primary.fetch(request, context);
-    } catch {
-      return this.fallback.fetch(request, context);
+      return { ...(await this.primary.fetch(request, context)), source: "primary" };
+    } catch (error) {
+      this.primaryFailures += 1;
+      this.status = {
+        primary: "failed",
+        fallback: "ok",
+        primaryFailures: this.primaryFailures,
+      };
+      return { ...(await this.fallback.fetch(request, context)), source: "fallback" };
     }
   }
+}
+
+function sourceStatus(result: PromiseSettledResult<WebSearchHit[]>): CombinedWebSourceStatus {
+  if (result.status === "rejected") return "failed";
+  return result.value.length ? "ok" : "empty";
 }
 
 function dedupeKey(value: string): string {

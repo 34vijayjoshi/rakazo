@@ -124,6 +124,43 @@ describe("CombinedWebProvider", () => {
     expect(hits.map((hit) => hit.url)).toEqual(["https://a.test/"]);
   });
 
+  it("reports the primary as failed while still merging fallback hits", async () => {
+    const primary = fakeWith([]);
+    primary.searchError = new Error("primary key rejected");
+    const fallback = fakeWith([{ title: "A", url: "https://a.test/", snippet: "" }]);
+    const provider = new CombinedWebProvider({ primary, fallback });
+    const result = await provider.searchWithStatus({ query: "q" }, ctx);
+    expect(result.hits.map((hit) => hit.url)).toEqual(["https://a.test/"]);
+    expect(result.status.primary).toBe("failed");
+    expect(result.status.fallback).toBe("ok");
+    expect(result.status.primaryFailures).toBe(1);
+    expect(provider.lastStatus().primaryFailures).toBe(1);
+  });
+
+  it("marks an empty side as empty and resets the failure counter on recovery", async () => {
+    const primary = fakeWith([]);
+    primary.searchError = new Error("down");
+    const fallback = fakeWith([]);
+    const provider = new CombinedWebProvider({ primary, fallback });
+    const failed = await provider.searchWithStatus({ query: "q" }, ctx);
+    expect(failed.status).toEqual({ primary: "failed", fallback: "empty", primaryFailures: 1 });
+    primary.searchError = undefined;
+    const recovered = await provider.searchWithStatus({ query: "q" }, ctx);
+    expect(recovered.status).toEqual({ primary: "empty", fallback: "empty", primaryFailures: 0 });
+  });
+
+  it("names the source that served a fetch and reports a primary failure", async () => {
+    const primary = fakeWith([]);
+    primary.fetchError = new Error("render failed");
+    const fallback = fakeWith([]);
+    const provider = new CombinedWebProvider({ primary, fallback });
+    const page = await provider.fetchWithStatus({ url: "https://a.test/" }, ctx);
+    expect(page.source).toBe("fallback");
+    expect(page.text).toBe("Hello from fake web");
+    expect(provider.lastStatus().primary).toBe("failed");
+    expect(provider.lastStatus().primaryFailures).toBe(1);
+  });
+
   it("falls back for fetch when the primary fetch fails", async () => {
     const primary = fakeWith([]);
     primary.fetchError = new Error("render failed");
