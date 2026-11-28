@@ -25,10 +25,7 @@ export default defineConfig({
   catalogs: [
     {
       path: "<rootDir>/packages/i18n/locales/{locale}/messages",
-      include: [
-        "<rootDir>/apps/web/src",
-        "<rootDir>/packages/i18n/src",
-      ],
+      include: ["<rootDir>/apps/web/src", "<rootDir>/packages/i18n/src"],
       exclude: ["**/locales/**", "**/*.test.*", "**/node_modules/**"],
     },
   ],
