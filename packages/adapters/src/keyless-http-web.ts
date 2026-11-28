@@ -7,7 +7,6 @@ import type {
   WebSearchHit,
   WebSearchRequest,
 } from "@rakazo/adapter-kit";
-import { JSDOM } from "jsdom";
 import { clampMaxChars, clampMaxResults, clampOffset, pageWindow } from "./web-limits.js";
 import type { ResolveHostname } from "./web-ssrf.js";
 import { fetchSafeWebText } from "./web-ssrf.js";
@@ -27,7 +26,7 @@ const DEFAULT_SEARCH_ENDPOINT = "https://html.duckduckgo.com/html/";
 export type KeylessHtmlSearchBackend = {
   id: string;
   endpoint: string;
-  parse(html: string, maxResults: number): WebSearchHit[];
+  parse(html: string, maxResults: number): Promise<WebSearchHit[]>;
 };
 
 export type KeylessHttpWebOptions = {
@@ -122,7 +121,7 @@ export class KeylessHttpWebProvider implements WebProvider {
     const extracted =
       mediaType === "text/plain" || mediaType === "text/markdown"
         ? { title: "Untitled", text: body }
-        : extractReadableText(body, url);
+        : await extractReadableText(body, url);
     return {
       url,
       title: extracted.title,
@@ -131,7 +130,11 @@ export class KeylessHttpWebProvider implements WebProvider {
   }
 }
 
-export function parseDuckDuckGoResults(html: string, maxResults: number): WebSearchHit[] {
+export async function parseDuckDuckGoResults(
+  html: string,
+  maxResults: number,
+): Promise<WebSearchHit[]> {
+  const { JSDOM } = await import("jsdom");
   const dom = new JSDOM(html, { url: DEFAULT_SEARCH_ENDPOINT });
   const document = dom.window.document;
   const results: WebSearchHit[] = [];
@@ -167,8 +170,11 @@ function unwrapDuckDuckGoUrl(rawUrl: string): string {
   }
 }
 
-export function extractReadableText(html: string, url: string): { title: string; text: string } {
-  const readable = extractWithReadability(html, url);
+export async function extractReadableText(
+  html: string,
+  url: string,
+): Promise<{ title: string; text: string }> {
+  const readable = await extractWithReadability(html, url);
   if (readable) return readable;
   return stripHtmlFallback(html);
 }
@@ -177,7 +183,11 @@ export function extractReadableText(html: string, url: string): { title: string;
 // tens of thousands of elements), freezing the server. Bigger pages take the linear fallback.
 const MAX_READABILITY_ELEMENTS = 10_000;
 
-function extractWithReadability(html: string, url: string): { title: string; text: string } | null {
+async function extractWithReadability(
+  html: string,
+  url: string,
+): Promise<{ title: string; text: string } | null> {
+  const { JSDOM } = await import("jsdom");
   try {
     const dom = new JSDOM(html, { url });
     const article = new Readability(dom.window.document, {
@@ -196,7 +206,8 @@ function extractWithReadability(html: string, url: string): { title: string; tex
 }
 
 /** Visible text of an HTML document: entities decoded, scripts and styles dropped, blocks on lines. */
-export function htmlToPlainText(html: string): string {
+export async function htmlToPlainText(html: string): Promise<string> {
+  const { JSDOM } = await import("jsdom");
   // JSDOM runs no scripts and loads nothing unless asked to.
   const { document } = new JSDOM(html).window;
   for (const element of document.querySelectorAll("head, script, style, template")) {

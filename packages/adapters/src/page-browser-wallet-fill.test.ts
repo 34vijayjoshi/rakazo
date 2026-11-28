@@ -1,3 +1,4 @@
+import { JSDOM } from "jsdom";
 import { describe, expect, it } from "vitest";
 import { PageBrowserSession } from "./page-browser-session.js";
 
@@ -13,7 +14,7 @@ const page = `<!doctype html><html><head><title>Import wallet</title></head><bod
 </body></html>`;
 
 function importSession(url = `${site}/import`) {
-  const session = new PageBrowserSession(url, page);
+  const session = new PageBrowserSession(JSDOM, url, page);
   const refs = () => {
     const { elements } = session.snapshot();
     return (name: string) => elements.find((el) => el.name === name)!.ref;

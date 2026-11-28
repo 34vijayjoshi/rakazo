@@ -58,7 +58,11 @@ describe("createWebProvider tinyfish-ddg", () => {
     const provider = createWebProvider("tinyfish-ddg", {
       tinyfishApiKey: "saved-key",
       fetch: fetchStub,
-      searchBackend: { id: "test", endpoint: "https://search.example.test/html/", parse: () => [] },
+      searchBackend: {
+        id: "test",
+        endpoint: "https://search.example.test/html/",
+        parse: async () => [],
+      },
     });
     const hits = await provider.search(
       { query: "rakazo" },
@@ -91,7 +95,11 @@ describe("createWebProvider tinyfish-ddg", () => {
     const provider = createWebProvider("tinyfish-ddg", {
       tinyfishApiKey: "saved-key",
       fetch: fetchStub,
-      searchBackend: { id: "test", endpoint: "https://search.example.test/html/", parse: () => [] },
+      searchBackend: {
+        id: "test",
+        endpoint: "https://search.example.test/html/",
+        parse: async () => [],
+      },
     });
     const hits = await provider.search(
       { query: "rakazo" },

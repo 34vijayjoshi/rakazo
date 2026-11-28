@@ -174,6 +174,49 @@ describe("current-turn thread files", () => {
       expect(onAttached).toHaveBeenCalledTimes(1);
     },
   );
+  it("stores Office attachments under their validated extension", async () => {
+    const mimeType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const row = {
+      id: "artifact",
+      name: "Report.docx",
+      mimeType,
+      size: 4,
+      storageKey: "stored",
+    };
+    const artifact = {
+      findFirst: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue(row),
+    };
+    const tx = { artifact, $queryRaw: vi.fn().mockResolvedValue([]) };
+    const put = vi.fn().mockResolvedValue({ id: "stored" });
+    const result = await attachWorkspaceFileToThread(
+      {
+        prisma: {
+          artifact,
+          $transaction: async (work: (client: typeof tx) => Promise<unknown>) => work(tx),
+        } as unknown as PrismaClient,
+        artifacts: { put } as unknown as ArtifactStore,
+      },
+      {
+        spaceId: "space",
+        userId: "owner",
+        botId: "bot",
+        runId: "run",
+        filePath: "Report.docx",
+        name: "Report.docm",
+        bytes: new Uint8Array([1, 2, 3, 4]),
+        operationId: "op",
+      },
+    );
+    expect(put).toHaveBeenCalledWith(
+      { name: "Report.docx", mimeType, bytes: new Uint8Array([1, 2, 3, 4]) },
+      expect.anything(),
+    );
+    expect(artifact.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ name: "Report.docx", mimeType }),
+    });
+    expect(result.block).toMatchObject({ kind: "file", name: "Report.docx", mimeType });
+  });
   it("removes stored bytes when artifact metadata cannot be created", async () => {
     const remove = vi.fn().mockResolvedValue(undefined);
     const failure = new Error("database unavailable");
@@ -220,6 +263,8 @@ describe("current-turn thread files", () => {
     ["audio/mp4", ".m4a"],
     ["application/pdf", ".pdf"],
     ["application/zip", ".zip"],
+    ["application/vnd.rar", ".rar"],
+    ["application/x-7z-compressed", ".7z"],
   ])(
     "copies %s attachments into the bot workspace and describes their paths",
     async (mimeType, extension) => {
