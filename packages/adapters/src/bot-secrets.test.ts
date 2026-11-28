@@ -2,6 +2,7 @@ import type { BotSecretDestination } from "@rakazo/contracts";
 import { BOT_SECRET_ORIGIN_MISSING_MESSAGE, encodeLoginSecret } from "@rakazo/contracts";
 import { redactSecrets } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
+import { installAuditEventStore } from "@rakazo/db";
 import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -25,6 +26,7 @@ import {
   storeBotSecret,
 } from "./bot-secrets.js";
 import { fakeDatabase } from "./bot-secrets.test-support.js";
+import { secretTools } from "./run-tools-secrets.js";
 import { EncryptedSecretStore } from "./secrets.js";
 
 afterEach(() => {
@@ -170,6 +172,78 @@ describe("authenticated secret requests", () => {
     const { input, fetch } = await fixture();
     input.remote.resolveHostname = async () => [{ address: "169.254.169.254", family: 4 }];
     expect(await requestWithBotSecret(input)).toMatchObject({ error: expect.any(String) });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("sends to an HTTPS origin resolving privately only when the deployment allows private endpoints", async () => {
+    const { input, fetch } = await fixture();
+    input.remote.resolveHostname = async () => [{ address: "10.0.0.5", family: 4 }];
+    const denied = await requestWithBotSecret({ ...input, allowPrivateEndpoint: false });
+    expect(denied).toEqual({ error: expect.stringContaining("private network address") });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await requestWithBotSecret({ ...input, allowPrivateEndpoint: true })).toEqual({
+      status: 200,
+      body: { ok: true },
+      truncated: false,
+    });
+    const [, init] = fetch.mock.calls[0] as [string, RequestInit | undefined];
+    expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${secret}`);
+  });
+
+  it("forwards the deployment's mcpAllowPrivateEndpoint setting from the tool handler", async () => {
+    const { input, fetch } = await fixture();
+    input.remote.resolveHostname = async () => [{ address: "10.0.0.5", family: 4 }];
+    installAuditEventStore({
+      auditEvent: { createMany: async () => undefined },
+      space: { findUnique: async () => ({ organizationId: "org-1", name: "Home" }) },
+      member: { findUnique: async () => ({ role: "owner" }) },
+    } as never);
+    const send = (mcpAllowPrivateEndpoint: boolean) =>
+      secretTools.secret_request!(
+        {
+          deps: {
+            prisma: input.prisma,
+            secretStore,
+            secretHttp: input.remote,
+            mcpAllowPrivateEndpoint,
+          },
+          run: { ...scope, id: "run-1" },
+          runId: "run-1",
+          context: { signal: input.signal },
+          secrets: [] as string[],
+          state: {
+            reply: { pendingProgress: "", redactor: { finish: () => "" } },
+          },
+        } as never,
+        {
+          name: "secret_request",
+          args: input.request,
+          finish: async (result: unknown) => result,
+        } as never,
+      );
+    expect(await send(false)).toEqual({
+      error: expect.stringContaining("private network address"),
+    });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(await send(true)).toEqual({ status: 200, body: { ok: true }, truncated: false });
+    const [, init] = fetch.mock.calls[0] as [string, RequestInit | undefined];
+    expect(new Headers(init?.headers).get("Authorization")).toBe(`Bearer ${secret}`);
+  });
+
+  it("refuses link-local and mixed public and private answers when private endpoints are allowed", async () => {
+    const { input, fetch } = await fixture();
+    for (const addresses of [
+      [{ address: "169.254.169.254", family: 4 as const }],
+      [
+        { address: "10.0.0.5", family: 4 as const },
+        { address: "203.0.113.10", family: 4 as const },
+      ],
+    ]) {
+      input.remote.resolveHostname = async () => addresses;
+      expect(await requestWithBotSecret({ ...input, allowPrivateEndpoint: true })).toHaveProperty(
+        "error",
+      );
+    }
     expect(fetch).not.toHaveBeenCalled();
   });
 
