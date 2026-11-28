@@ -123,6 +123,22 @@ describe("authRateLimitOptions", () => {
 
   it("stays off outside production so the test suite can sign in", () => {
     expect(authRateLimitOptions("test").enabled).toBe(false);
+    expect(authRateLimitOptions("test", "  ").enabled).toBe(false);
+  });
+
+  it("lets an operator override the NODE_ENV default", () => {
+    expect(authRateLimitOptions("development", "true").enabled).toBe(true);
+    expect(authRateLimitOptions("development", "1").enabled).toBe(true);
+    expect(authRateLimitOptions("production", "false").enabled).toBe(false);
+    expect(authRateLimitOptions("production", "0").enabled).toBe(false);
+  });
+
+  it("refuses an invalid override", () => {
+    for (const value of ["yes", "off", "flase", "2"]) {
+      expect(() => authRateLimitOptions("production", value)).toThrow(
+        "AUTH_RATE_LIMIT_ENABLED must be true or false",
+      );
+    }
   });
 });
 

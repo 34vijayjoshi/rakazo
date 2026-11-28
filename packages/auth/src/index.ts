@@ -147,11 +147,19 @@ const ACCOUNT_EVENT_PATHS: Record<string, SecurityEventType> = {
   "/passkey/delete-passkey": "auth.passkey.removed",
 };
 
-/** Shared across API processes. Off outside production so tests can sign in freely. */
-export function authRateLimitOptions(nodeEnv = process.env.NODE_ENV) {
+/** Shared across API processes. Off outside production unless the operator enables it. */
+export function authRateLimitOptions(
+  nodeEnv = process.env.NODE_ENV,
+  override = process.env.AUTH_RATE_LIMIT_ENABLED,
+) {
   const rule = { window: 15 * 60, max: 10 };
+  const configured = override?.trim().toLowerCase();
+  let enabled = nodeEnv === "production";
+  if (configured === "true" || configured === "1") enabled = true;
+  else if (configured === "false" || configured === "0") enabled = false;
+  else if (configured) throw new Error("AUTH_RATE_LIMIT_ENABLED must be true or false");
   return {
-    enabled: nodeEnv === "production",
+    enabled,
     storage: "database" as const,
     customRules: {
       ...Object.fromEntries(CREDENTIAL_PATHS.map((path) => [path, rule])),
