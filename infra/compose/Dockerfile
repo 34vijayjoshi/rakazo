@@ -12,7 +12,6 @@ RUN corepack install && chmod -R a+rX "${COREPACK_HOME}"
 COPY --chmod=755 patches patches
 COPY --chmod=755 apps/api/package.json apps/api/
 COPY --chmod=755 apps/desktop/package.json apps/desktop/
-COPY --chmod=755 apps/mobile/package.json apps/mobile/
 COPY --chmod=755 apps/vault/package.json apps/vault/
 COPY --chmod=755 apps/web/package.json apps/web/
 COPY --chmod=755 apps/worker/package.json apps/worker/

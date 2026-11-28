@@ -8,9 +8,6 @@ on:
     branches: [main]
     paths:
       - apps/web/src/**
-      - apps/mobile/app/**
-      - apps/mobile/components/**
-      - apps/mobile/lib/**
       - packages/i18n/src/**
       - lingui.config.ts
   workflow_dispatch:
@@ -163,7 +160,7 @@ jobs:
               --body "$(cat <<'EOF'
           ## What
 
-          Brings the translation catalogs up to date with the web and mobile strings on main: new strings
+          Brings the translation catalogs up to date with the web strings on main: new strings
           are added untranslated, removed ones are dropped. Nothing changes for users, because
           builds already show untranslated strings in English.
 
@@ -174,7 +171,7 @@ jobs:
 
           ## Translating
 
-          This pull request is rebuilt from main whenever main's web or mobile sources change. Fill
+          This pull request is rebuilt from main whenever main's web sources change. Fill
           translations here (the workflow then leaves the branch alone until it merges) or in a
           separate pull request after this one merges.
           EOF
