@@ -304,6 +304,7 @@ async function resolveModelKeyMaterial(
   apiKey?: string;
   accountId?: string;
   gatewayId?: string;
+  zeroDataRetention?: boolean;
   baseUrl?: string;
   apiProtocol?: AgentRunRequest["model"]["apiProtocol"];
   headers?: Record<string, string>;
@@ -456,10 +457,13 @@ async function resolveModelKeyMaterial(
       const accountId = resolved.secret.kind === "api_key" ? resolved.secret.accountId : undefined;
       const gatewayId = resolved.secret.kind === "api_key" ? resolved.secret.gatewayId : undefined;
       cloudflareProviderEnv({ provider, accountId, gatewayId });
+      const zeroDataRetention =
+        resolved.secret.kind === "api_key" ? resolved.secret.zeroDataRetention : undefined;
       return {
         apiKey: resolved.apiKey,
         accountId,
         gatewayId,
+        zeroDataRetention,
         baseUrl,
         apiProtocol:
           resolved.secret.kind === "openai_compatible" ? resolved.secret.apiProtocol : undefined,
@@ -543,6 +547,7 @@ export function resolvedModelRunFields(
     callObserver: resolved.callObserver,
     ...(resolved.accountId ? { accountId: resolved.accountId } : {}),
     ...(resolved.gatewayId ? { gatewayId: resolved.gatewayId } : {}),
+    ...(resolved.zeroDataRetention ? { zeroDataRetention: true } : {}),
     baseUrl: resolved.baseUrl,
     apiProtocol: resolved.apiProtocol,
     headers: resolved.headers,

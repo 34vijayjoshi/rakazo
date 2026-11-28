@@ -361,6 +361,9 @@ export class ModelTeamChatEngagementJudge implements TeamChatEngagementJudge {
         provider,
         id: modelId,
         apiKey: auth.apiKey,
+        ...(parsed.kind === "api_key" && parsed.zeroDataRetention
+          ? { zeroDataRetention: true }
+          : {}),
         ...limit,
         ...context,
       },

@@ -25,7 +25,10 @@ import {
   pickCatalogModelId,
 } from "./model-providers.js";
 
-type CatalogModel = Pick<ModelCatalogEntry, "provider" | "id" | "recommended" | "thinkingLevels">;
+type CatalogModel = Pick<
+  ModelCatalogEntry,
+  "provider" | "id" | "recommended" | "thinkingLevels" | "dataRetentionControl"
+>;
 type DefaultModel = { defaultProvider: string | null; defaultModel: string | null };
 
 /** What a connection form edits, as the strings and toggles its fields hold. */
@@ -41,6 +44,8 @@ export type ConnectionFormFields = {
   maxImagesPerPrompt: string;
   accountId: string;
   gatewayId: string;
+  /** Present only for a provider that can restrict data retention. */
+  zeroDataRetention?: boolean;
 };
 
 /**
@@ -90,6 +95,7 @@ export function connectionFormFields(input: {
     | "maxImagesPerPrompt"
     | "accountId"
     | "gatewayId"
+    | "zeroDataRetention"
   >;
   /** Prefills a new OpenAI-compatible connection, such as a hosted preset. */
   presetBaseUrl?: string;
@@ -116,7 +122,22 @@ export function connectionFormFields(input: {
     maxImagesPerPrompt: String(credential?.maxImagesPerPrompt ?? ""),
     accountId: credential?.accountId ?? "",
     gatewayId: credential?.gatewayId ?? "",
+    ...(catalog.some((entry) => entry.provider === provider && entry.dataRetentionControl)
+      ? { zeroDataRetention: credential?.zeroDataRetention === true }
+      : {}),
   };
+}
+
+/** Whether a catalog provider's data retention toggle differs from the saved connection. */
+export function dataRetentionDirty(
+  selected: Pick<ModelCatalogEntry, "dataRetentionControl">,
+  zeroDataRetention: boolean | undefined,
+  credential?: Pick<ModelCredential, "zeroDataRetention">,
+): boolean {
+  return (
+    selected.dataRetentionControl === true &&
+    (zeroDataRetention === true) !== (credential?.zeroDataRetention === true)
+  );
 }
 
 /** Whether an OpenAI-compatible form can save: a URL, a model, valid headers, and a key if one is needed. */
@@ -174,7 +195,7 @@ export function modelConnectRequest(input: {
   form: ConnectionFormDraft;
   selected: Pick<
     ModelCatalogEntry,
-    "provider" | "providerName" | "id" | "thinkingLevels" | "routingFields"
+    "provider" | "providerName" | "id" | "thinkingLevels" | "routingFields" | "dataRetentionControl"
   >;
   credential?: Pick<ModelCredential, "modelId" | "thinkingLevel">;
   credentialId: string | null;
@@ -262,6 +283,10 @@ export function modelConnectRequest(input: {
     input: {
       provider: selected.provider,
       ...(newKey ? { apiKey: newKey } : {}),
+      // Always explicit, so turning it off clears the stored value.
+      ...(selected.dataRetentionControl
+        ? { zeroDataRetention: form.zeroDataRetention === true }
+        : {}),
       ...(selected.routingFields?.length
         ? { accountId: form.accountId.trim(), gatewayId: form.gatewayId.trim() }
         : {}),

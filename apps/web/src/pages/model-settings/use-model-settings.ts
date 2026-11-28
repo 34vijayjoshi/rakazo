@@ -15,6 +15,7 @@ import {
   connectionFormFields,
   connectionFormModelId,
   connectionMaxTokensField,
+  dataRetentionDirty,
   modelConnectRequest,
   popularModelProvidersFirst,
   savedCompatibleModelIds,
@@ -118,6 +119,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setThinkingLevel,
     supportsImages,
     thinkingLevel,
+    zeroDataRetention,
   } = form;
   const [codeCopied, copyOAuthCode] = useCopyText();
   // Loading ends with the account and its saved connections. The catalog can be
@@ -324,7 +326,8 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     (maxTokens.trim() !== connectionMaxTokensField(provider, credential?.maxTokens) ||
       (needsRouting &&
         (accountId.trim() !== (credential?.accountId ?? "") ||
-          gatewayId.trim() !== (credential?.gatewayId ?? ""))));
+          gatewayId.trim() !== (credential?.gatewayId ?? ""))) ||
+      (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)));
 
   /** Opens a connection (by id) or a new one (null) for the provider. */
   function chooseProvider(
@@ -401,6 +404,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         maxImagesPerPrompt,
         accountId,
         gatewayId,
+        zeroDataRetention,
       },
       selected,
       credential,

@@ -46,6 +46,7 @@ export type PiCatalogEntry = {
   /** Provider models share one pinned HTTPS models-list base URL. */
   catalogProbe?: boolean;
   routingFields?: ModelRoutingField[];
+  dataRetentionControl?: true;
   endpointPresets?: CompatibleEndpointPreset[];
   live?: true;
 };
@@ -332,6 +333,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
           : { images: model.input.includes("image") }),
         ...(probeBaseUrl ? { catalogProbe: true } : {}),
         ...(routingFields ? { routingFields } : {}),
+        ...(provider.id === "openrouter" ? { dataRetentionControl: true as const } : {}),
       });
     }
   }
@@ -354,6 +356,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
       reasoning: true,
       thinkingLevels: ["off", "minimal", "low", "medium", "high"],
       ...(catalogProbeBaseUrls.has("openrouter") ? { catalogProbe: true } : {}),
+      ...(true ? { dataRetentionControl: true as const } : {}),
     });
   }
 

@@ -57,6 +57,7 @@ export function useModelConnectionForm({
   const [apiKey, setApiKey] = useState("");
   const [accountId, setAccountId] = useState("");
   const [gatewayId, setGatewayId] = useState("");
+  const [zeroDataRetention, setZeroDataRetention] = useState(false);
   const [baseUrl, setBaseUrl] = useState("");
   const [apiProtocol, setApiProtocol] = useState<ModelApiProtocol>("chat-completions");
   const [headerRows, setHeaderRows] = useState<ModelHeaderRow[] | null>(null);
@@ -103,6 +104,7 @@ export function useModelConnectionForm({
     setMaxImagesPerPrompt(fields.maxImagesPerPrompt);
     setAccountId(fields.accountId);
     setGatewayId(fields.gatewayId);
+    setZeroDataRetention(fields.zeroDataRetention ?? false);
   }
 
   function invalidatePreflight() {
@@ -287,6 +289,7 @@ export function useModelConnectionForm({
     setEnabledModelIds,
     setError,
     setGatewayId,
+    setZeroDataRetention,
     setHeaderRows,
     setMaxImagesPerPrompt,
     setMaxTokens,
@@ -303,5 +306,6 @@ export function useModelConnectionForm({
     updateApiKey,
     updateApiProtocol,
     updateBaseUrl,
+    zeroDataRetention,
   };
 }
