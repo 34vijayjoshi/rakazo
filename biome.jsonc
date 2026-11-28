@@ -14,7 +14,6 @@
       "!**/coverage",
       "!**/design",
       "!**/packages/db/src/generated",
-      "!**/apps/mobile/.expo",
       "!**/playwright-report",
       "!**/test-results",
       "!**/test-report",
@@ -85,7 +84,7 @@
   },
   "overrides": [
     {
-      "includes": ["apps/mobile/**", "packages/chat-ui/**"],
+      "includes": ["packages/chat-ui/**"],
       "linter": {
         "rules": {
           "correctness": {

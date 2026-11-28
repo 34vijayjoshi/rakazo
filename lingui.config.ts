@@ -28,9 +28,6 @@ export default defineConfig({
       include: [
         "<rootDir>/apps/web/src",
         "<rootDir>/packages/i18n/src",
-        "<rootDir>/apps/mobile/app",
-        "<rootDir>/apps/mobile/components",
-        "<rootDir>/apps/mobile/lib",
       ],
       exclude: ["**/locales/**", "**/*.test.*", "**/node_modules/**"],
     },
