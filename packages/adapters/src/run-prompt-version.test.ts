@@ -1,4 +1,4 @@
-import { promptVersion } from "@rakazo/core";
+import { promptVersion } from "@rakazo/core/node/prompt-version";
 import { describe, expect, it, vi } from "vitest";
 import { trackRunPromptVersion } from "./run-prompt-version.js";
 
