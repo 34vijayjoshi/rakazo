@@ -49,6 +49,7 @@ import {
 import { getLogger } from "@rakazo/logging";
 import { z } from "zod";
 import { combineSignals, redactConnectorPayload } from "./connector-safety.js";
+import { isEgressRefused } from "./network-address.js";
 import type { RemoteTransportDependencies } from "./remote-mcp.js";
 import { createPrivateNetworkFetch, createSafeRemoteFetch } from "./remote-mcp.js";
 import { generateSecretValue } from "./secret-generator.js";
@@ -990,6 +991,8 @@ export async function requestWithBotSecret(input: {
   request: unknown;
   signal: AbortSignal;
   remote?: RemoteTransportDependencies;
+  /** The deployment's private-endpoint setting, which other remote requests honor too. */
+  allowPrivateEndpoint?: boolean;
   registerRedactions?: (values: string[]) => void;
 }): Promise<unknown> {
   const request = SecretHttpRequest.parse(input.request);
@@ -1028,7 +1031,8 @@ export async function requestWithBotSecret(input: {
     ]),
   ].filter(Boolean);
   input.registerRedactions?.(redactions);
-  // The safe fetch refuses plain-HTTP and private hosts outright. A credential
+  // The safe fetch refuses plain HTTP, and private hosts unless the deployment
+  // allows private endpoints, as it does for every other remote request. A credential
   // saved under the owner's private-HTTP opt-in was validated against exactly
   // those rules at save time, and the request URL is pinned to its origin, so
   // deliver it through the inverted transport instead — it re-checks that every
@@ -1040,7 +1044,9 @@ export async function requestWithBotSecret(input: {
     isPrivateNetworkHost(url.hostname);
   const fetch = privateHttpDestination
     ? createPrivateNetworkFetch(input.remote?.fetch, input.remote?.resolveHostname)
-    : createSafeRemoteFetch(input.remote?.fetch, input.remote?.resolveHostname);
+    : createSafeRemoteFetch(input.remote?.fetch, input.remote?.resolveHostname, {
+        allowPrivateEndpoint: input.allowPrivateEndpoint === true,
+      });
   try {
     headers.set(headerName, headerValue);
     const response = await withAbort(
@@ -1068,7 +1074,13 @@ export async function requestWithBotSecret(input: {
       body: safe.length > 20_000 ? safe.slice(0, 20_000) : JSON.parse(safe),
       truncated: safe.length > 20_000,
     };
-  } catch {
+  } catch (error) {
+    if (isEgressRefused(error)) {
+      return {
+        error:
+          "Nothing was sent: the destination resolves to an address this server blocks, such as a private network address. The server's operator decides whether private endpoints are allowed.",
+      };
+    }
     return { error: "Authenticated request failed. Check the destination and credential." };
   } finally {
     controller.abort();

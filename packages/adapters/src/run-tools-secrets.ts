@@ -93,6 +93,7 @@ export const secretTools: ToolHandlers = {
         request: args,
         signal: context.signal,
         remote: deps.secretHttp,
+        allowPrivateEndpoint: deps.mcpAllowPrivateEndpoint === true,
         registerRedactions: (values) => addRunSecrets(ctx, values),
       });
       return call.finish(result);
