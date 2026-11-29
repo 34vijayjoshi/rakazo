@@ -20,6 +20,7 @@ import { Dispatcher } from "undici";
 import { withChatCompletionsCompatibility } from "./chat-completions-compat.js";
 import type { ContextBudget } from "./context-selection.js";
 import { estimateTextTokens, lowTextTokens } from "./context-selection.js";
+import { withDataRetentionPayload } from "./data-retention.js";
 import { withGoogleToolHistory } from "./google-tool-history.js";
 import { estimateModelContextTokens } from "./model-context.js";
 import { openRouterInferenceFetch } from "./openrouter-usage.js";

@@ -65,6 +65,7 @@ export type StoredModelSecret =
       maxTokens?: number;
       accountId?: string;
       gatewayId?: string;
+      zeroDataRetention?: true;
     } & StoredModelLimits &
       StoredModelSettings)
   | ({ kind: "oauth"; reconnectRequired: true; maxTokens?: number } & StoredModelSettings)
@@ -193,6 +194,7 @@ export function parseModelSecret(plaintext: string): StoredModelSecret {
     return {
       kind: "api_key",
       key: parsed.key,
+      ...(parsed.zeroDataRetention === true ? { zeroDataRetention: true as const } : {}),
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       ...(accountId ? { accountId } : {}),
       ...(gatewayId ? { gatewayId } : {}),
@@ -274,6 +276,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     secret.maxTokens === undefined &&
     secret.accountId === undefined &&
     secret.gatewayId === undefined &&
+    secret.zeroDataRetention === undefined &&
     secret.contextWindow === undefined &&
     secret.cacheCapabilities === undefined &&
     !models.models
@@ -286,6 +289,7 @@ export function serializeModelSecret(secret: StoredModelSecret): string {
     ...(secret.maxTokens !== undefined ? { maxTokens: secret.maxTokens } : {}),
     ...(secret.accountId ? { accountId: secret.accountId } : {}),
     ...(secret.gatewayId ? { gatewayId: secret.gatewayId } : {}),
+    ...(secret.zeroDataRetention === true ? { zeroDataRetention: true } : {}),
     ...modelLimits(secret as unknown as Record<string, unknown>),
     ...models,
   });

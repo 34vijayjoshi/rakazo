@@ -1,5 +1,5 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
-import { Button, Disclosure, Input } from "@rakazo/ui-web";
+import { Button, Disclosure, Input, Label, Switch } from "@rakazo/ui-web";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -42,8 +42,10 @@ export function ConnectionControls({
   submitOAuthCode,
   subscriptionSignIn,
   testApiKeyConnection,
+  setZeroDataRetention,
   testOAuthConnection,
   updateApiKey,
+  zeroDataRetention,
 }: Pick<
   ModelSettingsState,
   | "acceptsKey"
@@ -77,8 +79,10 @@ export function ConnectionControls({
   | "submitOAuthCode"
   | "subscriptionSignIn"
   | "testApiKeyConnection"
+  | "setZeroDataRetention"
   | "testOAuthConnection"
   | "updateApiKey"
+  | "zeroDataRetention"
 >) {
   const { t } = useLingui();
   // Signed in with a subscription, a key is an alternative, so it stays folded until asked for.
@@ -310,6 +314,19 @@ export function ConnectionControls({
                 className="mt-2 h-10 text-foreground"
               />
             </label>
+          ) : null}
+          {selected?.dataRetentionControl ? (
+            <div className="mt-4 flex items-center justify-between gap-3">
+              <Label htmlFor="model-zero-data-retention" className="text-body font-normal">
+                <Trans>Zero data retention</Trans>
+              </Label>
+              <Switch
+                id="model-zero-data-retention"
+                checked={zeroDataRetention}
+                disabled={busy}
+                onCheckedChange={setZeroDataRetention}
+              />
+            </div>
           ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {acceptsKey && selected?.catalogProbe ? (

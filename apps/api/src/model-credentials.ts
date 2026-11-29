@@ -6,6 +6,8 @@ import {
   CHATGPT_OAUTH_PROVIDER,
   codexLiveListsModel,
   compatibleThinkingLevels,
+  DataRetentionRefusedError,
+  dataRetentionForConnect,
   defaultCatalogModelId,
   enabledOpenAiCompatibleModelIds,
   keptModelSettings,
@@ -750,6 +752,15 @@ export function createModelConnector(deps: RouterDeps, codexCatalog: CodexLiveCa
     input: ModelConnectInput,
     signal: AbortSignal | undefined,
   ) => {
+    // Refused before the checks below, whose catch would turn it into a code-less error.
+    try {
+      dataRetentionForConnect(input);
+    } catch (error) {
+      if (error instanceof DataRetentionRefusedError) {
+        throw new ORPCError("BAD_REQUEST", { message: error.message, data: { code: error.code } });
+      }
+      throw error;
+    }
     const credential = await modelConnectionTarget(deps, actor, input.provider, input.credentialId);
     let plaintext: string;
     let expectedSecret: ModelCredentialInput["expectedSecret"];
