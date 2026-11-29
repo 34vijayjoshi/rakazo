@@ -66,9 +66,11 @@ const plaintexts: Record<string, string> = {
 async function runTurn({
   primaryConnected,
   backupConnected = true,
+  extraCredentials = [],
 }: {
   primaryConnected: boolean;
   backupConnected?: boolean;
+  extraCredentials?: Credential[];
 }) {
   const run: Record<string, unknown> = {
     id: "run-1",
@@ -85,6 +87,7 @@ async function runTurn({
     credentials: [
       ...(primaryConnected ? [connection(PRIMARY.provider, "secret-primary")] : []),
       ...(backupConnected ? [connection(BACKUP.provider, "secret-backup")] : []),
+      ...extraCredentials,
     ],
     secrets: ["secret-primary", "secret-backup"].map((id) => ({
       id,
@@ -313,5 +316,20 @@ describe("a main model that cannot start runs on the member's backup", () => {
     expect(finalizeRun).toHaveBeenCalledWith(
       expect.objectContaining({ outcome: "failed", error: OAUTH_RECONNECT_REQUIRED_ERROR }),
     );
+  });
+
+  it("discovers other connected userModelCredential rows as fallbacks even when userModelPreference is empty (OPEN R4-2)", async () => {
+    const { request } = await runTurn({
+      primaryConnected: false,
+      extraCredentials: [connection("anthropic", "secret-backup")],
+    });
+
+    expect(request?.model).toMatchObject({ provider: BACKUP.provider, id: BACKUP.modelId });
+    expect(request?.fallbackModels).toEqual([
+      expect.objectContaining({
+        provider: "anthropic",
+        connectionId: "credential-anthropic",
+      }),
+    ]);
   });
 });

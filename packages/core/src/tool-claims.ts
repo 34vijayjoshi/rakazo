@@ -162,3 +162,92 @@ export function honestToolClaimFailureText(claims: readonly ToolClaim[]): string
   }
   return "I couldn't complete that action right now. Please try again.";
 }
+
+/**
+ * Whether the user's message explicitly asks the bot to save or remember a fact.
+ * Used to scope prose memory-save claim detection so casual mentions of memory
+ * in unrelated turns are never flagged.
+ */
+export function userAskedToRemember(prompt: string): boolean {
+  return /\b(?:remember|memorize|memorise|save (?:this|that|it)?\s*(?:fact|to memory|in memory|for later)|note (?:this|that) down|keep (?:this|that) in (?:mind|memory)|store (?:this|that) fact)\b/i.test(
+    prompt,
+  );
+}
+
+const PROSE_REMEMBER_CLAIM_PATTERN =
+  /\b(?:already (?:saved|remembered|stored|noted|recorded|in (?:your |my |durable )?memory)|no need to duplicate|it['’]?s (?:already )?in (?:durable )?memory|(?:saved|stored|added|recorded) (?:that |this |it )?(?:to|in) (?:durable )?memory|i(?:['’]ve| have)? (?:saved|remembered|stored|noted|recorded) (?:that|this|it)|got it[,.]?\s*(?:i['’]?ve )?(?:saved|remembered|noted))\b/i;
+
+const STOPWORDS = new Set([
+  "please",
+  "remember",
+  "this",
+  "that",
+  "fact",
+  "save",
+  "store",
+  "note",
+  "down",
+  "keep",
+  "mind",
+  "memory",
+  "about",
+  "from",
+  "with",
+  "have",
+  "your",
+  "their",
+  "there",
+  "what",
+  "when",
+  "where",
+  "which",
+  "would",
+  "could",
+  "should",
+  "test",
+]);
+
+function memoryCorroboratesPrompt(prompt: string, durableMemoryText?: string): boolean {
+  const mem = durableMemoryText?.trim().toLowerCase() ?? "";
+  if (!mem) return false;
+  // Extract distinctive tokens (length >= 4, non-stopword) from the user's remember request.
+  const tokens = [
+    ...new Set(
+      (prompt.toLowerCase().match(/[a-z0-9]{4,}/g) ?? []).filter((word) => !STOPWORDS.has(word)),
+    ),
+  ];
+  if (tokens.length === 0) return false;
+  const matched = tokens.filter((token) => mem.includes(token)).length;
+  // Require at least half (min 1) of the distinctive tokens to appear in <durable_memory>.
+  return matched >= Math.max(1, Math.ceil(tokens.length / 2));
+}
+
+/**
+ * Catches prose memory-save claims when `remember` never ran in this turn — for example,
+ * a model reading an earlier contaminated chat transcript and replying "Already saved —
+ * no need to duplicate it" while `<durable_memory>` does not actually contain the fact.
+ */
+export function unsupportedRememberProseClaim(
+  text: string,
+  calledLabels: Iterable<string>,
+  options: { userPrompt?: string; durableMemoryText?: string } = {},
+): ToolClaim | null {
+  const label = humanizeToolName("remember");
+  const called = new Set(calledLabels);
+  if (called.has(label)) return null;
+  if (!options.userPrompt || !userAskedToRemember(options.userPrompt)) return null;
+  const prose = proseOnly(text);
+  const hit = PROSE_REMEMBER_CLAIM_PATTERN.exec(prose);
+  if (!hit) return null;
+  if (isNegated(prose, hit.index, hit[0].length)) return null;
+  if (memoryCorroboratesPrompt(options.userPrompt, options.durableMemoryText)) return null;
+  return { label, toolName: "remember" };
+}
+
+/**
+ * Re-prompt instruction when a reply claims in prose that a fact is saved or
+ * already in memory, but `remember` never ran and `<durable_memory>` does not hold it.
+ */
+export function unsupportedRememberProseClaimText(): string {
+  return "This reply claims the fact is saved or already in memory, but `Remember` did not run in this turn and the fact is not present in <durable_memory>. Call `remember` now to save it, or state honestly that you could not save it.";
+}

@@ -119,7 +119,9 @@ import { createMediaGenerationProvider } from "./media-generation-factory.js";
 import { loadAgentMemoryContextWithTaint } from "./memory-context.js";
 import { latestEndedDate } from "./memory-expiry.js";
 import { resolveMemberMainModel, selectConfiguredModel } from "./model-roles.js";
+import { parseModelSecret } from "./model-secret.js";
 import {
+  defaultCatalogModelId,
   findConnectedModelCredential,
   PINNED_PROVIDER_NOT_CONNECTED,
   pinnedModelCredentialError,
@@ -1858,45 +1860,116 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             poolFallbackModels.length = 0;
           }
         }
-        // When no explicit backup chain is configured, automatically fall back to the
-        // user's other connected models (ordered by most recently updated) so a single
-        // exhausted provider credit pool does not kill the run.
+        // Automatically append the user's other connected model credentials as fallbacks
+        // (preferring different providers first so a single exhausted credit pool does not
+        // kill the run). Checks both userModelCredential and userModelPreference so
+        // connections without an explicit per-connection model override still participate.
         const connectedFallbackModels: FallbackCandidate[] = [];
-        if (!scripted && fallbackModels.length === 0) {
+        if (!scripted) {
           try {
-            const otherPrefs = await deps.prisma.userModelPreference?.findMany?.({
-              where: { userId: run.userId, modelId: { not: null } },
-              select: {
-                credentialId: true,
-                modelId: true,
-                thinkingLevel: true,
-                credential: { select: { provider: true } },
-              },
-              orderBy: { updatedAt: "desc" },
-              take: 6,
-            });
+            const [otherCredentials, otherPrefs] = await Promise.all([
+              deps.prisma.userModelCredential?.findMany?.({
+                where: { userId: run.userId },
+                select: {
+                  id: true,
+                  provider: true,
+                  secretId: true,
+                },
+                orderBy: [{ updatedAt: "desc" }, { createdAt: "desc" }],
+                take: 12,
+              }) ?? Promise.resolve([]),
+              deps.prisma.userModelPreference?.findMany?.({
+                where: { userId: run.userId },
+                select: {
+                  credentialId: true,
+                  modelId: true,
+                  thinkingLevel: true,
+                  credential: { select: { provider: true } },
+                },
+                orderBy: { updatedAt: "desc" },
+                take: 12,
+              }) ?? Promise.resolve([]),
+            ]);
+            const prefByCredentialId = new Map(
+              (otherPrefs ?? []).map((pref) => [pref.credentialId, pref]),
+            );
+            const rawCandidates: FallbackCandidate[] = [];
+            const seenCredentialIds = new Set<string>();
+            const tryAddCandidate = (candidate: FallbackCandidate) => {
+              if (
+                (mainRunModel.connectionId &&
+                  candidate.credentialId === mainRunModel.connectionId) ||
+                (candidate.provider === runModelProvider &&
+                  candidate.modelId === runModelId &&
+                  (!mainRunModel.connectionId ||
+                    candidate.credentialId === mainRunModel.connectionId))
+              ) {
+                return;
+              }
+              const dup = (list: readonly FallbackCandidate[]) =>
+                list.some(
+                  (c) =>
+                    c.provider === candidate.provider &&
+                    c.modelId === candidate.modelId &&
+                    c.credentialId === candidate.credentialId,
+                );
+              if (dup(poolFallbackModels) || dup(fallbackModels) || dup(rawCandidates)) return;
+              rawCandidates.push(candidate);
+            };
+            for (const cred of otherCredentials ?? []) {
+              seenCredentialIds.add(cred.id);
+              const pref = prefByCredentialId.get(cred.id);
+              let candidateModelId = pref?.modelId?.trim() || null;
+              if (!candidateModelId) {
+                let secretPlaintext: string | undefined;
+                try {
+                  const secretRow = await deps.prisma.secret?.findUnique?.({
+                    where: { id: cred.secretId },
+                    select: { ciphertext: true },
+                  });
+                  if (secretRow?.ciphertext) {
+                    secretPlaintext = await deps.secretStore.load(secretRow.ciphertext, {
+                      recordId: cred.secretId,
+                    });
+                  }
+                } catch {
+                  secretPlaintext = undefined;
+                }
+                if (secretPlaintext && cred.provider === "openai-compatible") {
+                  try {
+                    const parsed = parseModelSecret(secretPlaintext);
+                    if (parsed.kind === "openai_compatible") {
+                      candidateModelId = parsed.enabledModelIds?.[0]?.trim() || null;
+                    }
+                  } catch {
+                    candidateModelId = null;
+                  }
+                }
+                if (!candidateModelId && cred.provider !== "openai-compatible") {
+                  candidateModelId = defaultCatalogModelId(cred.provider, secretPlaintext);
+                }
+              }
+              if (!candidateModelId) continue;
+              tryAddCandidate({
+                provider: cred.provider,
+                modelId: candidateModelId,
+                credentialId: cred.id,
+                ...(pref?.thinkingLevel
+                  ? {
+                      thinkingLevel:
+                        pref.thinkingLevel as AgentRunRequest["model"]["thinkingLevel"],
+                    }
+                  : {}),
+              });
+            }
+            // Also include any preference row whose credential was not in the credential slice
+            // (e.g. partial mocks in unit tests).
             for (const pref of otherPrefs ?? []) {
+              if (seenCredentialIds.has(pref.credentialId)) continue;
               const prefModelId = pref.modelId?.trim();
               const prefProvider = pref.credential?.provider;
               if (!prefModelId || !prefProvider) continue;
-              if (
-                prefProvider === runModelProvider &&
-                prefModelId === runModelId &&
-                pref.credentialId === mainRunModel.connectionId
-              ) {
-                continue;
-              }
-              if (
-                poolFallbackModels.some(
-                  (c) =>
-                    c.provider === prefProvider &&
-                    c.modelId === prefModelId &&
-                    c.credentialId === pref.credentialId,
-                )
-              ) {
-                continue;
-              }
-              connectedFallbackModels.push({
+              tryAddCandidate({
                 provider: prefProvider,
                 modelId: prefModelId,
                 credentialId: pref.credentialId,
@@ -1907,8 +1980,15 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                     }
                   : {}),
               });
-              if (connectedFallbackModels.length >= 5) break;
             }
+            // Prefer different providers ahead of same-provider connections so a credit-exhausted
+            // provider pool immediately fails over to an independent provider.
+            rawCandidates.sort((left, right) => {
+              const leftSame = left.provider === runModelProvider ? 1 : 0;
+              const rightSame = right.provider === runModelProvider ? 1 : 0;
+              return leftSame - rightSame;
+            });
+            connectedFallbackModels.push(...rawCandidates.slice(0, 5));
           } catch {
             connectedFallbackModels.length = 0;
           }
@@ -1918,6 +1998,13 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           ...fallbackModels,
           ...connectedFallbackModels,
         ];
+        getLogger().info("run.model.fallbacks", {
+          runId,
+          primaryProvider: runModelProvider,
+          primaryModel: runModelId,
+          count: runFallbackModels.length,
+          candidates: runFallbackModels.map((c) => `${c.provider}/${c.modelId}`).join(","),
+        });
         const fallbackKey = (
           provider: string,
           modelId: string,
