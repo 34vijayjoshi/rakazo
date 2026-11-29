@@ -26,6 +26,8 @@ import {
   MODEL_IMAGE_INPUT_ERROR,
   MODEL_OUTPUT_CUT_ERROR,
   modelFallbackFailure,
+  unsupportedRememberProseClaim,
+  unsupportedRememberProseClaimText,
   unsupportedToolClaims,
   unsupportedToolClaimText,
 } from "@rakazo/core";
@@ -1360,13 +1362,32 @@ export class PiAgentRuntime implements AgentRuntime {
         // honest failure message instead of a fake step line or a raw provider error.
         const MAX_TOOL_CLAIM_RETRIES = 2;
         if (!host.pausePending && !signal.aborted) {
-          let claimed = unsupportedToolClaims(streamed, calledToolLabels);
+          const rememberOffered = request.tools.some((tool) => tool.name === "remember");
+          const durableMemoryMatch = request.instructions.match(
+            /<durable_memory>([\s\S]*?)<\/durable_memory>/,
+          );
+          const durableMemoryText = durableMemoryMatch?.[1];
+          const detectClaims = (reply: string) => {
+            const structural = unsupportedToolClaims(reply, calledToolLabels);
+            if (structural.length > 0) return { claims: structural, proseRemember: false };
+            if (rememberOffered) {
+              const proseClaim = unsupportedRememberProseClaim(reply, calledToolLabels, {
+                userPrompt: request.prompt,
+                durableMemoryText,
+              });
+              if (proseClaim) return { claims: [proseClaim], proseRemember: true };
+            }
+            return { claims: [], proseRemember: false };
+          };
+          let detected = detectClaims(streamed);
+          let claimed = detected.claims;
           let claimRetries = 0;
           while (claimed.length > 0 && claimRetries < MAX_TOOL_CLAIM_RETRIES) {
             claimRetries += 1;
             getLogger().warn("tool-claim-guard retrying fabricated tool claim", {
               runId: request.runId,
               attempt: claimRetries,
+              proseRemember: detected.proseRemember,
               claimedTools: claimed.map((claim) => claim.toolName).join(","),
             });
             streamed = "";
@@ -1375,7 +1396,11 @@ export class PiAgentRuntime implements AgentRuntime {
             joinDropped = "";
             signal.addEventListener("abort", onAbort, { once: true });
             try {
-              await agent.prompt(unsupportedToolClaimText(claimed));
+              await agent.prompt(
+                detected.proseRemember
+                  ? unsupportedRememberProseClaimText()
+                  : unsupportedToolClaimText(claimed),
+              );
             } finally {
               try {
                 await agent.waitForIdle();
@@ -1404,7 +1429,8 @@ export class PiAgentRuntime implements AgentRuntime {
                 streamed = retryText;
               }
             }
-            claimed = unsupportedToolClaims(streamed, calledToolLabels);
+            detected = detectClaims(streamed);
+            claimed = detected.claims;
           }
           if (!host.pausePending && !signal.aborted && claimed.length > 0) {
             getLogger().warn("tool-claim-guard exhausted retries", {

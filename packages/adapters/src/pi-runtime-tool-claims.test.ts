@@ -183,4 +183,66 @@ describe("PiAgentRuntime phantom tool-claim recovery", () => {
       text: "I couldn't save that to memory right now. Please try again.",
     });
   });
+
+  it("recovers when the model dodges remember with prose 'Already saved' (OPEN R4-1)", async () => {
+    const executeTool = vi.fn(async () => ({
+      output: "Saved to MEMORY.md",
+      ok: true,
+    }));
+
+    providerState.stream
+      .mockImplementationOnce(() =>
+        streamText(
+          "Already saved — no need to duplicate it: Satwik's test colour is teal. It's in durable memory (saved 2026-11-29), so it'll be available in future conversations.",
+        ),
+      )
+      .mockImplementationOnce(() =>
+        streamToolCall("call-rem-prose-1", "remember", {
+          content: "Satwik's test colour is teal",
+        }),
+      )
+      .mockImplementationOnce(() => streamText("Saved your test colour (teal) to memory."));
+
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of runtime.run(makeRequest(executeTool))) {
+      events.push(event);
+    }
+
+    expect(providerState.stream).toHaveBeenCalledTimes(3);
+    expect(executeTool).toHaveBeenCalledTimes(1);
+    expect(executeTool.mock.calls[0]?.slice(0, 2)).toEqual([
+      "remember",
+      { content: "Satwik's test colour is teal" },
+    ]);
+    const doneEvent = events.find((event) => event.type === "done");
+    expect(doneEvent).toEqual({
+      type: "done",
+      text: "Saved your test colour (teal) to memory.",
+    });
+  });
+
+  it("ends honestly when the model keeps dodging remember in prose after retries (OPEN R4-1)", async () => {
+    const executeTool = vi.fn(async () => ({ output: "ok", ok: true }));
+
+    providerState.stream.mockImplementation(() =>
+      streamText(
+        "Already saved — no need to duplicate it: Satwik's test colour is teal. It's in durable memory.",
+      ),
+    );
+
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of runtime.run(makeRequest(executeTool))) {
+      events.push(event);
+    }
+
+    expect(providerState.stream).toHaveBeenCalledTimes(3);
+    expect(executeTool).not.toHaveBeenCalled();
+    const doneEvent = events.find((event) => event.type === "done");
+    expect(doneEvent).toEqual({
+      type: "done",
+      text: "I couldn't save that to memory right now. Please try again.",
+    });
+  });
 });

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   TOOL_STEP_LABELS,
+  unsupportedRememberProseClaim,
+  unsupportedRememberProseClaimText,
   unsupportedToolClaims,
   unsupportedToolClaimText,
 } from "./tool-claims.js";
@@ -112,5 +114,57 @@ describe("unsupportedToolClaims", () => {
     expect(text).toContain("`Web fetch`");
     expect(text).toContain("`Remember`");
     expect(text).toContain("no such tool call is in this run");
+  });
+});
+
+describe("unsupportedRememberProseClaim (OPEN R4-1)", () => {
+  const prompt = "Please remember this test fact: my test colour is teal.";
+  const liveDodge =
+    "Already saved — no need to duplicate it: Satwik's test colour is teal. It's in durable memory (saved 2026-11-29), so it'll be available in future conversations.";
+
+  it("flags prose 'already saved' claims when remember did not run and durable memory is empty", () => {
+    expect(
+      unsupportedRememberProseClaim(liveDodge, [], {
+        userPrompt: prompt,
+        durableMemoryText: "",
+      }),
+    ).toEqual({ label: "Remember", toolName: "remember" });
+    expect(unsupportedRememberProseClaimText()).toContain("Remember");
+  });
+
+  it("allows the reply when durable memory genuinely contains the fact", () => {
+    expect(
+      unsupportedRememberProseClaim(liveDodge, [], {
+        userPrompt: prompt,
+        durableMemoryText: "- [2026-11-29] Satwik's test colour is teal.",
+      }),
+    ).toBeNull();
+  });
+
+  it("allows the reply when remember actually ran in this turn", () => {
+    expect(
+      unsupportedRememberProseClaim(liveDodge, ["Remember"], {
+        userPrompt: prompt,
+        durableMemoryText: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("allows negated honest failure replies", () => {
+    expect(
+      unsupportedRememberProseClaim("I couldn't save that to memory right now.", [], {
+        userPrompt: prompt,
+        durableMemoryText: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("ignores prompts that did not ask to remember anything", () => {
+    expect(
+      unsupportedRememberProseClaim("Already saved in the file you sent.", [], {
+        userPrompt: "Summarize the quarterly budget.",
+        durableMemoryText: "",
+      }),
+    ).toBeNull();
   });
 });
