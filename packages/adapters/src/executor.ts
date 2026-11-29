@@ -117,6 +117,7 @@ import {
 import { createHostRestarter } from "./host-restart.js";
 import { createMediaGenerationProvider } from "./media-generation-factory.js";
 import { loadAgentMemoryContextWithTaint } from "./memory-context.js";
+import { latestEndedDate } from "./memory-expiry.js";
 import { resolveMemberMainModel, selectConfiguredModel } from "./model-roles.js";
 import {
   findConnectedModelCredential,
@@ -927,7 +928,9 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           loadCurrentTurnImages(deps, turnBlocks, context),
           nonOwnerChatRun || freshContext
             ? Promise.resolve({ text: "", tainted: false })
-            : loadAgentMemoryContextWithTaint(deps.memory, bot.id, context),
+            : loadAgentMemoryContextWithTaint(deps.memory, bot.id, context, {
+                today: latestEndedDate(deps.now?.() ?? new Date()),
+              }),
           nonOwnerChatRun || freshContext
             ? Promise.resolve("")
             : loadAgentScratchpadContext(deps, {

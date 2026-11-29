@@ -818,6 +818,11 @@ export const builtinAgentTools: ConnectorTool[] = [
       properties: {
         content: { type: "string" },
         old_text: { type: "string" },
+        until: {
+          type: "string",
+          description:
+            "For an instruction or state the user set for a period: the last date it holds (YYYY-MM-DD) or the event that ends it. Omit for lasting facts.",
+        },
       },
       required: ["content"],
     },
