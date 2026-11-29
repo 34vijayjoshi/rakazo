@@ -5,7 +5,9 @@ import { createBrowserProvider, resolveBrowserProviderKind } from "./browser-pro
 
 const computer: ComputerRef = {
   id: "comp-1",
+  botId: "bot-1",
   kind: "docker",
+  providerRef: "docker-1",
 };
 
 const context: AdapterContext = {
