@@ -3245,9 +3245,9 @@ describe("Auto Review of new sites", () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, save]);
       await f.run();
-      // Never ask has nobody to answer a card, so the write is refused outright —
-      // with a sentence the bot can act on — rather than silently allowed.
-      expect(JSON.stringify(f.results.at(-1))).toContain("never asks");
+      // An owner-started chat pauses for a clickable approval card in Never ask
+      // rather than silently allowing or permanently dead-ending memory saves.
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
       expect(f.commit).not.toHaveBeenCalled();
     });
 
@@ -3255,7 +3255,7 @@ describe("Auto Review of new sites", () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, { ...save, name: "save_memory", executionId: "call-3" }]);
       await f.run();
-      expect(JSON.stringify(f.results.at(-1))).toContain("never asks");
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
       expect(f.commit).not.toHaveBeenCalled();
     });
 
@@ -3286,8 +3286,7 @@ describe("Auto Review of new sites", () => {
       ]);
       await f.run();
       expect(f.commit).not.toHaveBeenCalled();
-      const refusal = JSON.stringify(f.results.at(-1));
-      expect(refusal.includes("never asks") || refusal.includes("never_asks")).toBe(true);
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
     });
 
     it("saves without asking when the run never read outside content", async () => {
@@ -3315,11 +3314,11 @@ describe("Auto Review of new sites", () => {
       expect(f.commit).not.toHaveBeenCalled();
     });
 
-    it("still refuses remember in Never ask once the run read outside content", async () => {
+    it("asks with an approval card for remember in Never ask once the run read outside content", async () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, remember]);
       await f.run();
-      expect(JSON.stringify(f.results.at(-1))).toContain("never asks");
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
       expect(f.commit).not.toHaveBeenCalled();
     });
 

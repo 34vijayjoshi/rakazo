@@ -676,11 +676,14 @@ const ComposerBody = memo(function Composer({
           type="file"
           multiple
           accept={ATTACHMENT_ACCEPT}
-          className="hidden"
+          tabIndex={-1}
+          aria-hidden="true"
+          className="sr-only"
           onChange={(event) => pickAttachments(event.target.files)}
         />
         <Button
           ref={attachButtonRef}
+          type="button"
           variant="ghost"
           size="icon"
           aria-label={t`Attach file`}
