@@ -349,16 +349,26 @@ function validatePublicTarget(addresses: ResolvedAddress[], hostname: string): v
   }
 }
 
-const proxiedFetches = new Map<string, typeof globalThis.fetch>();
+const MAX_PROXIED_FETCHES = 64;
+const proxiedFetches = new Map<
+  string,
+  { fetchImpl: typeof globalThis.fetch; dispatcher: Dispatcher }
+>();
 
 /**
  * A fetch whose requests all leave through one chosen proxy, for provider API calls that
- * do not go through the guarded fetch. Dispatchers are shared per proxy: a run's provider
- * is built per run, and an agent per run would pile up sockets in a long-lived worker.
+ * do not go through the guarded fetch. Dispatchers are shared per proxy in a bounded LRU
+ * cache: a run's provider is built per run, and an unbounded map would leak sockets and RAM
+ * when proxy URLs rotate or change in a long-lived worker.
  */
 export function fetchThroughProxy(proxyUrl: string): typeof globalThis.fetch {
   const cached = proxiedFetches.get(proxyUrl);
-  if (cached) return cached;
+  if (cached) {
+    // Promote hit to most-recently-used in O(1).
+    proxiedFetches.delete(proxyUrl);
+    proxiedFetches.set(proxyUrl, cached);
+    return cached.fetchImpl;
+  }
   const dispatcher = createCheckedProxyDispatcher(
     defaultResolveHostname,
     validatePublicTarget,
@@ -371,6 +381,19 @@ export function fetchThroughProxy(proxyUrl: string): typeof globalThis.fetch {
       ...init,
       dispatcher,
     } as RequestInit & { dispatcher: Dispatcher })) as typeof globalThis.fetch;
-  proxiedFetches.set(proxyUrl, fetchImpl);
+  if (proxiedFetches.size >= MAX_PROXIED_FETCHES) {
+    const oldestKey = proxiedFetches.keys().next().value;
+    if (oldestKey !== undefined) {
+      const evicted = proxiedFetches.get(oldestKey);
+      proxiedFetches.delete(oldestKey);
+      void evicted?.dispatcher.close().catch(() => undefined);
+    }
+  }
+  proxiedFetches.set(proxyUrl, { fetchImpl, dispatcher });
   return fetchImpl;
+}
+
+/** Visible for tests to verify bounded LRU eviction. */
+export function proxiedFetchCacheSize(): number {
+  return proxiedFetches.size;
 }

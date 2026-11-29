@@ -1,4 +1,5 @@
 import { createConsoleSink } from "./console-sink.js";
+import { getDiagnosticRingBuffer } from "./diagnostic-ring-buffer.js";
 import { createLogger } from "./logger.js";
 import type { LogFormat, Logger, LogLevel, LogSink } from "./types.js";
 import { LOG_LEVELS } from "./types.js";
@@ -34,7 +35,11 @@ export function createServiceLogger(options: {
   return createLogger({
     service: options.service,
     level: resolved.level,
-    sinks: [createConsoleSink({ format: resolved.format }), ...(options.extraSinks ?? [])],
+    sinks: [
+      createConsoleSink({ format: resolved.format }),
+      getDiagnosticRingBuffer(),
+      ...(options.extraSinks ?? []),
+    ],
   });
 }
 
