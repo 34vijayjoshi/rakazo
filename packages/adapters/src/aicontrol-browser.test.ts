@@ -6,10 +6,12 @@ import { createBrowserProvider, resolveBrowserProviderKind } from "./browser-pro
 const computer: ComputerRef = {
   id: "comp-1",
   kind: "docker",
-  provider: "docker",
 };
 
 const context: AdapterContext = {
+  operationId: "op-1",
+  spaceId: "space-1",
+  userId: "user-1",
   traceId: "trace-1",
   signal: new AbortController().signal,
 };
