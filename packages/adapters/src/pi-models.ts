@@ -356,7 +356,7 @@ function buildPiCatalog(): PiCatalogEntry[] {
       reasoning: true,
       thinkingLevels: ["off", "minimal", "low", "medium", "high"],
       ...(catalogProbeBaseUrls.has("openrouter") ? { catalogProbe: true } : {}),
-      ...(true ? { dataRetentionControl: true as const } : {}),
+      dataRetentionControl: true as const,
     });
   }
 
