@@ -1,12 +1,15 @@
 import type { BrowserProvider, SandboxProvider } from "@rakazo/adapter-kit";
+import type { AicontrolBrowserProviderOptions } from "./aicontrol-browser.js";
+import { AicontrolBrowserProvider } from "./aicontrol-browser.js";
 import { EmulatorBrowserProvider } from "./browser-emulator.js";
 import { ComputerBrowserProvider } from "./computer-browser.js";
 import type { FakeBrowserProviderOptions } from "./fake-browser.js";
 import { FakeBrowserProvider } from "./fake-browser.js";
 
-export type CreateBrowserProviderOptions = FakeBrowserProviderOptions & {
-  sandbox?: SandboxProvider;
-};
+export type CreateBrowserProviderOptions = FakeBrowserProviderOptions &
+  AicontrolBrowserProviderOptions & {
+    sandbox?: SandboxProvider;
+  };
 
 /**
  * Production default is always `computer` (live CDP on the bot computer). Fake and emulator
@@ -17,6 +20,7 @@ export function resolveBrowserProviderKind(source: NodeJS.ProcessEnv = process.e
   if (!raw || raw === "computer" || raw === "sandbox") return "computer";
   if (raw === "fake") return "fake";
   if (raw === "emulator") return "emulator";
+  if (raw === "aicontrol" || raw === "aicontrol-browser") return "aicontrol";
   return raw;
 }
 
@@ -34,6 +38,9 @@ export function createBrowserProvider(
       return new FakeBrowserProvider(options);
     case "emulator":
       return new EmulatorBrowserProvider(options);
+    case "aicontrol":
+    case "aicontrol-browser":
+      return new AicontrolBrowserProvider(options);
     default:
       throw new Error(`Unknown browser provider "${resolved}"`);
   }
