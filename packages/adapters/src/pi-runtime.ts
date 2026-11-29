@@ -20,6 +20,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { ModelAccountError, ModelOutputError, TransientModelError } from "@rakazo/adapter-kit";
 import {
+  honestToolClaimFailureText,
   humanizeToolName,
   MISSING_TOOL_FINAL_RESPONSE_ERROR,
   MODEL_IMAGE_INPUT_ERROR,
@@ -1354,11 +1355,65 @@ export class PiAgentRuntime implements AgentRuntime {
         }
         // A reply that announces a step for a tool this run never reached is fabricated:
         // the model copied the app's own step wording out of its history (see
-        // tool-claims.ts). Fail the turn the same way a missing final answer does, so the
-        // run is retried rather than shipping the claim to the user.
-        if (!host.pausePending) {
-          const claimed = unsupportedToolClaims(streamed, calledToolLabels);
-          if (claimed.length > 0) throw new ModelOutputError(unsupportedToolClaimText(claimed));
+        // tool-claims.ts). Re-prompt the model internally up to 2 times so it can make
+        // the real tool call or answer honestly; if it keeps fabricating, end with an
+        // honest failure message instead of a fake step line or a raw provider error.
+        const MAX_TOOL_CLAIM_RETRIES = 2;
+        if (!host.pausePending && !signal.aborted) {
+          let claimed = unsupportedToolClaims(streamed, calledToolLabels);
+          let claimRetries = 0;
+          while (claimed.length > 0 && claimRetries < MAX_TOOL_CLAIM_RETRIES) {
+            claimRetries += 1;
+            getLogger().warn("tool-claim-guard retrying fabricated tool claim", {
+              runId: request.runId,
+              attempt: claimRetries,
+              claimedTools: claimed.map((claim) => claim.toolName).join(","),
+            });
+            streamed = "";
+            streamedBeforePendingFinal = 0;
+            toolWorkPendingFinal = false;
+            joinDropped = "";
+            signal.addEventListener("abort", onAbort, { once: true });
+            try {
+              await agent.prompt(unsupportedToolClaimText(claimed));
+            } finally {
+              try {
+                await agent.waitForIdle();
+              } finally {
+                signal.removeEventListener("abort", onAbort);
+              }
+            }
+            if (host.pausePending || signal.aborted) break;
+            const retryTerminal = agent.state.messages.at(-1);
+            const retryProviderFailure =
+              !host.toolCallBudget.exceeded && retryTerminal
+                ? providerFailureText(retryTerminal)
+                : undefined;
+            const retryError = agent.state.errorMessage || retryProviderFailure;
+            if (retryError && !host.toolCallBudget.exceeded) {
+              const message = sanitizeProviderError(activeStreamTarget.model.provider, retryError);
+              throw modelFailure(retryError, message, {
+                provider: activeStreamTarget.config.provider,
+                primaryProvider: fallbackState.request.model.provider,
+              });
+            }
+            if (!streamed.trim() && retryTerminal?.role === "assistant") {
+              const retryText = assistantText(retryTerminal);
+              if (retryText.trim()) {
+                queue.push({ type: "text", text: retryText });
+                streamed = retryText;
+              }
+            }
+            claimed = unsupportedToolClaims(streamed, calledToolLabels);
+          }
+          if (!host.pausePending && !signal.aborted && claimed.length > 0) {
+            getLogger().warn("tool-claim-guard exhausted retries", {
+              runId: request.runId,
+              claimedTools: claimed.map((claim) => claim.toolName).join(","),
+            });
+            streamed = honestToolClaimFailureText(claimed);
+            queue.push({ type: "text", text: streamed });
+          }
         }
         queue.push(streamed.trim() ? { type: "done", text: streamed } : { type: "done" });
       } catch (error) {
