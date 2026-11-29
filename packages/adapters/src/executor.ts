@@ -1858,7 +1858,66 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             poolFallbackModels.length = 0;
           }
         }
-        const runFallbackModels: FallbackCandidate[] = [...poolFallbackModels, ...fallbackModels];
+        // When no explicit backup chain is configured, automatically fall back to the
+        // user's other connected models (ordered by most recently updated) so a single
+        // exhausted provider credit pool does not kill the run.
+        const connectedFallbackModels: FallbackCandidate[] = [];
+        if (!scripted && fallbackModels.length === 0) {
+          try {
+            const otherPrefs = await deps.prisma.userModelPreference?.findMany?.({
+              where: { userId: run.userId, modelId: { not: null } },
+              select: {
+                credentialId: true,
+                modelId: true,
+                thinkingLevel: true,
+                credential: { select: { provider: true } },
+              },
+              orderBy: { updatedAt: "desc" },
+              take: 6,
+            });
+            for (const pref of otherPrefs ?? []) {
+              const prefModelId = pref.modelId?.trim();
+              const prefProvider = pref.credential?.provider;
+              if (!prefModelId || !prefProvider) continue;
+              if (
+                prefProvider === runModelProvider &&
+                prefModelId === runModelId &&
+                pref.credentialId === mainRunModel.connectionId
+              ) {
+                continue;
+              }
+              if (
+                poolFallbackModels.some(
+                  (c) =>
+                    c.provider === prefProvider &&
+                    c.modelId === prefModelId &&
+                    c.credentialId === pref.credentialId,
+                )
+              ) {
+                continue;
+              }
+              connectedFallbackModels.push({
+                provider: prefProvider,
+                modelId: prefModelId,
+                credentialId: pref.credentialId,
+                ...(pref.thinkingLevel
+                  ? {
+                      thinkingLevel:
+                        pref.thinkingLevel as AgentRunRequest["model"]["thinkingLevel"],
+                    }
+                  : {}),
+              });
+              if (connectedFallbackModels.length >= 5) break;
+            }
+          } catch {
+            connectedFallbackModels.length = 0;
+          }
+        }
+        const runFallbackModels: FallbackCandidate[] = [
+          ...poolFallbackModels,
+          ...fallbackModels,
+          ...connectedFallbackModels,
+        ];
         const fallbackKey = (
           provider: string,
           modelId: string,

@@ -14,11 +14,12 @@ import {
   updateComposerMentionBindings,
 } from "@rakazo/core";
 import { Button } from "@rakazo/ui-web";
-import { Box, Plus } from "lucide-react";
+import { Box, Paperclip, Plus } from "lucide-react";
 import type { ClipboardEvent, ComponentProps, RefObject } from "react";
 import {
   memo,
   useEffect,
+  useId,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -243,6 +244,31 @@ const ComposerBody = memo(function Composer({
     },
   });
 
+  const fileInputId = useId();
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const attachMenuRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!attachMenuOpen) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (
+        target &&
+        !attachMenuRef.current?.contains(target) &&
+        !attachButtonRef.current?.contains(target)
+      ) {
+        setAttachMenuOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAttachMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [attachMenuOpen]);
   const editRevision = useRef(0);
   useEffect(
     () =>
@@ -672,29 +698,54 @@ const ComposerBody = memo(function Composer({
         }`}
       >
         <input
+          id={fileInputId}
           ref={fileInputRef}
           type="file"
           multiple
           accept={ATTACHMENT_ACCEPT}
           tabIndex={-1}
-          aria-hidden="true"
           className="sr-only"
-          onChange={(event) => pickAttachments(event.target.files)}
+          onChange={(event) => {
+            setAttachMenuOpen(false);
+            pickAttachments(event.target.files);
+          }}
         />
-        <Button
-          ref={attachButtonRef}
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={t`Attach file`}
-          disabled={disabled}
-          onClick={() => fileInputRef.current?.click()}
-          className={`col-start-1 size-8 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground ${
-            expanded ? "row-start-2" : ""
-          }`}
-        >
-          <Plus size={16} strokeWidth={2} />
-        </Button>
+        <div className={`relative col-start-1 ${expanded ? "row-start-2" : ""}`}>
+          <Button
+            ref={attachButtonRef}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t`Attach file`}
+            aria-expanded={attachMenuOpen}
+            aria-haspopup="menu"
+            disabled={disabled}
+            onClick={() => setAttachMenuOpen((open) => !open)}
+            className="size-8 shrink-0 rounded-full border border-border bg-muted text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          >
+            <Plus size={16} strokeWidth={2} />
+          </Button>
+          {attachMenuOpen && !disabled ? (
+            <div
+              ref={attachMenuRef}
+              role="menu"
+              data-testid="composer-attach-menu"
+              className="absolute bottom-full start-0 z-30 mb-2 w-60 rounded-xl border border-border bg-popover p-1.5 text-popover-foreground shadow-lg"
+            >
+              <label
+                htmlFor={fileInputId}
+                data-testid="composer-attach-upload"
+                className="flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-2 text-body-sm font-medium text-foreground transition-colors hover:bg-accent"
+              >
+                <Paperclip size={15} strokeWidth={2} className="shrink-0 text-muted-foreground" />
+                <span>{t`Upload files…`}</span>
+              </label>
+              <p className="px-2.5 pb-1 pt-1 text-caption text-muted-foreground">
+                {t`Images, documents, Office files, archives, audio & video. You can also drag and drop or paste.`}
+              </p>
+            </div>
+          ) : null}
+        </div>
         <div
           ref={composerFieldRef}
           data-testid="composer-field"
