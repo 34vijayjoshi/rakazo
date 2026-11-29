@@ -1,7 +1,12 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { Button, Spinner } from "@rakazo/ui-web";
-import { useRef, useState } from "react";
+import { Button, Label, Spinner, Switch } from "@rakazo/ui-web";
+import { useId, useRef, useState } from "react";
+import {
+  buildExportableDiagnosticLog,
+  clearClientDiagnosticEntries,
+  diagnosticLogsPreference,
+} from "../lib/diagnostic-log-store";
 import { recheckSessionOnUnauthorized, rpc } from "../lib/rpc";
 import { errorText } from "../lib/user-error";
 import { SuccessPop } from "./ai/primitives";
@@ -18,10 +23,14 @@ export function AccountDataSettings({
   const { t } = useLingui();
   const { withIdentityConfirmation, identityDialog } = useIdentityConfirmation();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [pending, setPending] = useState<"export" | "import" | "diagnostics" | null>(null);
+  const [pending, setPending] = useState<"export" | "import" | "diagnostics" | "logs" | null>(null);
   const [imported, setImported] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [logsExported, setLogsExported] = useState(false);
+  const [logsCleared, setLogsCleared] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const saveDiagnosticLogs = diagnosticLogsPreference.use();
+  const diagnosticLogsId = useId();
 
   async function copyDiagnostics() {
     if (pending) return;
@@ -37,6 +46,39 @@ export function AccountDataSettings({
     } finally {
       setPending(null);
     }
+  }
+
+  async function exportDiagnosticLogs() {
+    if (pending) return;
+    setPending("logs");
+    setLogsExported(false);
+    setLogsCleared(false);
+    setError(null);
+    try {
+      const serverBundle = await rpc.diagnostics.logs().catch(() => null);
+      const payload = buildExportableDiagnosticLog(serverBundle);
+      const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const dateStamp = new Date().toISOString().slice(0, 10);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `rakazo-diagnostic-logs-${dateStamp}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setLogsExported(true);
+    } catch (cause) {
+      setError(errorText(cause, t`Could not export logs`));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  function clearLogs() {
+    clearClientDiagnosticEntries();
+    setLogsExported(false);
+    setLogsCleared(true);
   }
 
   async function exportData() {
@@ -95,6 +137,7 @@ export function AccountDataSettings({
           <>
             {imported ? <SuccessPop label={t`Done`} /> : null}
             <Button
+              type="button"
               variant="secondary"
               size="sm"
               aria-label={t`Export data`}
@@ -107,6 +150,7 @@ export function AccountDataSettings({
               <Trans>Export</Trans>
             </Button>
             <Button
+              type="button"
               variant="secondary"
               size="sm"
               aria-label={t`Import data`}
@@ -122,7 +166,9 @@ export function AccountDataSettings({
               ref={fileInput}
               type="file"
               accept=".zip,application/zip"
-              hidden
+              tabIndex={-1}
+              aria-hidden="true"
+              className="sr-only"
               data-testid="account-import-file"
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -140,11 +186,60 @@ export function AccountDataSettings({
         ) : null}
       </SettingsRow>
       <SettingsRow
+        label={
+          <Label htmlFor={diagnosticLogsId} className="text-body font-normal text-foreground">
+            <Trans>Save diagnostic logs</Trans>
+          </Label>
+        }
+        control={
+          <Switch
+            id={diagnosticLogsId}
+            data-testid="diagnostic-logs-toggle"
+            checked={saveDiagnosticLogs}
+            onCheckedChange={(checked) => diagnosticLogsPreference.set(checked)}
+          />
+        }
+      >
+        <p className="mt-1 text-body-sm text-muted-foreground">
+          <Trans>
+            Automatically tracks errors and warnings in a compact, redacted log you can export to
+            quickly scan for bugs.
+          </Trans>
+        </p>
+      </SettingsRow>
+      <SettingsRow
         label={<Trans>Diagnostics</Trans>}
         control={
-          <>
+          <div className="flex flex-wrap items-center justify-end gap-2">
             {copied ? <SuccessPop label={t`Copied`} /> : null}
+            {logsExported ? <SuccessPop label={t`Exported`} /> : null}
+            {logsCleared ? <SuccessPop label={t`Cleared`} /> : null}
             <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              aria-label={t`Export diagnostic logs`}
+              data-testid="account-diagnostics-export-logs"
+              disabled={pending !== null}
+              aria-busy={pending === "logs"}
+              onClick={() => void exportDiagnosticLogs()}
+            >
+              {pending === "logs" ? <Spinner aria-hidden /> : null}
+              <Trans>Export logs</Trans>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              aria-label={t`Clear diagnostic logs`}
+              data-testid="account-diagnostics-clear-logs"
+              disabled={pending !== null}
+              onClick={clearLogs}
+            >
+              <Trans>Clear logs</Trans>
+            </Button>
+            <Button
+              type="button"
               variant="secondary"
               size="sm"
               aria-label={t`Copy diagnostics`}
@@ -156,7 +251,7 @@ export function AccountDataSettings({
               {pending === "diagnostics" ? <Spinner aria-hidden /> : null}
               <Trans>Copy diagnostics</Trans>
             </Button>
-          </>
+          </div>
         }
       />
       {onImportAgent ? (
@@ -164,6 +259,7 @@ export function AccountDataSettings({
           label={<Trans>Agent from another app</Trans>}
           control={
             <Button
+              type="button"
               variant="secondary"
               size="sm"
               aria-label={t`Import an agent`}

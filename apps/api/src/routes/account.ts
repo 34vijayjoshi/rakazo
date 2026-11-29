@@ -96,6 +96,58 @@ export function accountRoutes(ctx: RouterContext) {
     },
     health: os.health.handler(async () => ({ ok: true as const, version: "0.1.0" })),
     me: authed.me.handler(async ({ context }): Promise<Me> => meDto(deps, context.actor)),
+    account: {
+      reset: authed.account.reset.handler(async ({ context, input }) => {
+        const scopes = [...new Set(input.scopes)];
+        const { spaceId, userId } = context.actor;
+        let memoryDocuments = 0;
+        let threads = 0;
+        let settingsReset = false;
+
+        await withTransactionRetry(() =>
+          deps.prisma.$transaction(async (tx) => {
+            if (scopes.includes("memory")) {
+              const deleted = await tx.memoryDocument.deleteMany({
+                where: { spaceId },
+              });
+              memoryDocuments = deleted.count;
+            }
+            if (scopes.includes("chats")) {
+              const deletedThreads = await tx.thread.deleteMany({
+                where: { spaceId },
+              });
+              await tx.chatGroup.deleteMany({
+                where: { spaceId },
+              });
+              threads = deletedThreads.count;
+            }
+            if (scopes.includes("settings")) {
+              await tx.actionApprovalRule.deleteMany({ where: { spaceId } });
+              await tx.actionAutoReviewPreference.deleteMany({ where: { spaceId } });
+              await tx.trustedLinkSite.deleteMany({ where: { userId } });
+              await tx.aiDataConsent.deleteMany({ where: { userId, spaceId } });
+              await tx.user.update({
+                where: { id: userId },
+                data: { timezone: null, botAvatarSet: "organic" },
+              });
+              settingsReset = true;
+            }
+          }),
+        );
+
+        getLogger().info("account.reset completed", {
+          scopes: scopes.join(","),
+          memoryDocuments,
+          threads,
+          settingsReset,
+        });
+
+        return {
+          reset: scopes,
+          counts: { memoryDocuments, threads, settingsReset },
+        };
+      }),
+    },
     billing: {
       selectFunding: authed.billing.selectFunding.handler(async ({ context, input }) => {
         const billing = requireBilling(deps);

@@ -548,9 +548,79 @@ export const appContract = {
     read: oc.input(SystemFilesReadInput).output(SystemFilesReadSchema),
     write: oc.input(SystemFilesWriteInput).output(SystemFilesWriteSchema),
   },
-  /** Redacted diagnostics report for the signed-in user, safe to copy and share for support. */
+  /** Redacted diagnostics report and fast-scannable issue log bundle for the signed-in user. */
   diagnostics: {
     report: oc.output(z.object({ report: z.string() })),
+    logs: oc.output(
+      z.object({
+        format: z.literal("rakazo-diagnostic-log-v1"),
+        generatedAt: z.string(),
+        runtime: z.object({
+          nodeVersion: z.string(),
+          gitSha: z.string().nullable(),
+          rssMb: z.number(),
+          heapUsedMb: z.number(),
+          uptimeSec: z.number(),
+        }),
+        issueIndex: z.array(
+          z.object({
+            fingerprint: z.string(),
+            level: z.enum(["debug", "info", "warn", "error"]),
+            service: z.string(),
+            count: z.number().int().positive(),
+            firstSeen: z.string(),
+            lastSeen: z.string(),
+            op: z.string().optional(),
+            code: z.string().optional(),
+            errorName: z.string().optional(),
+            errorMsg: z.string().optional(),
+            msg: z.string(),
+          }),
+        ),
+        serverEvents: z.array(
+          z.object({
+            ts: z.string(),
+            level: z.enum(["debug", "info", "warn", "error"]),
+            service: z.string(),
+            msg: z.string(),
+            op: z.string().optional(),
+            code: z.string().optional(),
+            errorName: z.string().optional(),
+            errorMsg: z.string().optional(),
+            stackTop: z.string().optional(),
+          }),
+        ),
+        recentRunErrors: z.array(
+          z.object({
+            runId: z.string(),
+            botId: z.string(),
+            status: z.string(),
+            trigger: z.string(),
+            createdAt: z.string(),
+            error: z.string(),
+          }),
+        ),
+      }),
+    ),
+  },
+  /** Selective reset for the signed-in user's space (memory, chats, settings, or all). */
+  account: {
+    reset: oc
+      .input(
+        z.object({
+          scopes: z.array(z.enum(["memory", "chats", "settings"])).min(1),
+        }),
+      )
+      .output(
+        z.object({
+          reset: z.array(z.enum(["memory", "chats", "settings"])),
+          counts: z.object({
+            memoryDocuments: z.number().int().nonnegative(),
+            threads: z.number().int().nonnegative(),
+            settingsReset: z.boolean(),
+          }),
+        }),
+      ),
   },
   /** The signed-in user's named proxies. Summaries never carry the password. */
   proxies: {

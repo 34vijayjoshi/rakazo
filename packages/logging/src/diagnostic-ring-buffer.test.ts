@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import { DiagnosticRingBuffer } from "./diagnostic-ring-buffer.js";
+import type { LogEvent } from "./types.js";
+
+function makeEvent(overrides: Partial<LogEvent> = {}): LogEvent {
+  return {
+    timestamp: "2026-11-29T10:00:00.000Z",
+    level: "error",
+    message: "request failed",
+    "service.name": "rakazo-api",
+    ...overrides,
+  };
+}
+
+describe("DiagnosticRingBuffer", () => {
+  it("keeps only warn/error/error-payload events and evicts oldest in O(1) when full", () => {
+    const buf = new DiagnosticRingBuffer(3);
+    buf.write(makeEvent({ level: "info", message: "ignored info" }));
+    buf.write(makeEvent({ timestamp: "2026-11-29T10:00:01.000Z", message: "err 1" }));
+    buf.write(
+      makeEvent({ timestamp: "2026-11-29T10:00:02.000Z", level: "warn", message: "warn 2" }),
+    );
+    buf.write(makeEvent({ timestamp: "2026-11-29T10:00:03.000Z", message: "err 3" }));
+    buf.write(makeEvent({ timestamp: "2026-11-29T10:00:04.000Z", message: "err 4" }));
+
+    const items = buf.snapshot();
+    expect(items.map((item) => item.msg)).toEqual(["warn 2", "err 3", "err 4"]);
+    expect(buf.stats()).toEqual({ capacity: 3, stored: 3, evicted: 1 });
+  });
+
+  it("groups repeated issues by normalized fingerprint and sorts errors before warnings", () => {
+    const buf = new DiagnosticRingBuffer(10);
+    buf.write(
+      makeEvent({
+        timestamp: "2026-11-29T10:00:01.000Z",
+        level: "warn",
+        message: "slow query 12345ms",
+      }),
+    );
+    buf.write(
+      makeEvent({
+        timestamp: "2026-11-29T10:00:02.000Z",
+        level: "error",
+        message: "failed run 11111111-2222-3333-4444-555555555555",
+        error: { name: "TimeoutError", message: "timed out after 30000ms" },
+      }),
+    );
+    buf.write(
+      makeEvent({
+        timestamp: "2026-11-29T10:00:05.000Z",
+        level: "error",
+        message: "failed run aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        error: { name: "TimeoutError", message: "timed out after 45000ms" },
+      }),
+    );
+
+    const summary = buf.summarizeIssues();
+    expect(summary).toHaveLength(2);
+    expect(summary[0]?.level).toBe("error");
+    expect(summary[0]?.count).toBe(2);
+    expect(summary[0]?.firstSeen).toBe("2026-11-29T10:00:02.000Z");
+    expect(summary[0]?.lastSeen).toBe("2026-11-29T10:00:05.000Z");
+    expect(summary[1]?.level).toBe("warn");
+  });
+
+  it("clears stored entries and stats cleanly", () => {
+    const buf = new DiagnosticRingBuffer(4);
+    buf.write(makeEvent({ message: "boom" }));
+    expect(buf.snapshot()).toHaveLength(1);
+    buf.clear();
+    expect(buf.snapshot()).toEqual([]);
+    expect(buf.stats()).toEqual({ capacity: 4, stored: 0, evicted: 0 });
+  });
+});

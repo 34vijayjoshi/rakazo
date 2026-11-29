@@ -10,6 +10,13 @@ export {
   outgoingCorrelationHeaders,
   type RequestCorrelation,
 } from "./correlation.js";
+export {
+  DEFAULT_DIAGNOSTIC_LOG_CAPACITY,
+  type DiagnosticIssueSummary,
+  type DiagnosticLogEntry,
+  DiagnosticRingBuffer,
+  getDiagnosticRingBuffer,
+} from "./diagnostic-ring-buffer.js";
 export { createServiceLogger, resolveLogEnv, SERVICE_NAMES } from "./env.js";
 export {
   formatTraceparent,

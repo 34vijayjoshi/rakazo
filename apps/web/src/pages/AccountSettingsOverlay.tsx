@@ -34,6 +34,7 @@ import type { RefObject } from "react";
 import { useId, useRef, useState } from "react";
 import { AccountAccess, LinkSsoRow } from "../components/AccountAccess";
 import { AccountDataSettings } from "../components/AccountDataSettings";
+import { AccountResetSettings } from "../components/AccountResetSettings";
 import { SuccessPop } from "../components/ai/primitives";
 import { ComputerDeviceSettings } from "../components/ComputerDeviceSettings";
 import { ComputerProviderSettings } from "../components/ComputerProviderSettings";
@@ -482,6 +483,7 @@ export function GeneralSettingsPanels({
 
       <SettingsGroup title={<Trans>Data</Trans>} data-testid="account-data">
         <AccountDataSettings onImported={onAccountImported} onImportAgent={onImportAgent} />
+        <AccountResetSettings onReset={onAccountImported} />
         <AccountAccess onSecurity={setAccountSecurity} />
       </SettingsGroup>
     </div>
