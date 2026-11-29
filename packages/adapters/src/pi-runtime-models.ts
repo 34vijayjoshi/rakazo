@@ -9,6 +9,7 @@ import { clampThinkingLevel } from "@earendil-works/pi-ai";
 import { builtinModels } from "@earendil-works/pi-ai/providers/all";
 import type { AgentRunRequest } from "@rakazo/adapter-kit";
 import { canonicalPiProviderId, DEFAULT_THINKING_LEVEL, usableModelId } from "@rakazo/contracts";
+import { withDataRetention } from "./data-retention.js";
 import { DEFAULT_OPENROUTER_MODEL_ID } from "./deployment-model.js";
 import { PiRuntimeCredentialStore, toOAuthCredential } from "./pi-credentials.js";
 import { liveModelSibling, withLiveImageInput, withModelCapabilities } from "./pi-live-model.js";
@@ -125,6 +126,7 @@ export function resolveRuntimeModel(modelConfig: AgentRunRequest["model"]): {
         // another provider would ship our key to a vendor it was not issued for.
         (modelConfig.apiKey ??
         (provider === "openrouter" ? process.env.OPENROUTER_API_KEY : undefined));
+  if (model) model = withDataRetention(model, modelConfig);
   return { provider, modelId, models, model, apiKey, credentials };
 }
 

@@ -397,6 +397,7 @@ export async function runAutoReviewJudge(
             apiKey: input.oauth ? undefined : input.apiKey,
             accountId: input.accountId,
             gatewayId: input.gatewayId,
+            zeroDataRetention: input.zeroDataRetention,
             baseUrl: input.baseUrl,
             headers: input.headers,
             allowPrivateEndpoint: input.allowPrivateEndpoint,
@@ -483,6 +484,7 @@ export type LlmAutoReviewOptions = {
   apiKey?: string;
   accountId?: string;
   gatewayId?: string;
+  zeroDataRetention?: boolean;
   baseUrl?: string;
   headers?: Record<string, string>;
   allowPrivateEndpoint?: boolean;

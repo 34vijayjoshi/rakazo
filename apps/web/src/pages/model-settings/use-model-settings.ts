@@ -12,6 +12,7 @@ import {
   compatibleModelRows,
   connectionFormFields,
   connectionFormModelId,
+  dataRetentionDirty,
   modelConnectRequest,
   popularModelProvidersFirst,
   savedCompatibleModelIds,
@@ -110,6 +111,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
     setProvider,
     setThinkingLevel,
     thinkingLevel,
+    zeroDataRetention,
   } = form;
   const [codeCopied, copyOAuthCode] = useCopyText();
   // Loading ends with the account and its saved connections. The catalog can be
@@ -313,9 +315,10 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
   const settingsDirty =
     !isOpenAiCompatible &&
     Boolean(credential) &&
-    needsRouting &&
-    (accountId.trim() !== (credential?.accountId ?? "") ||
-      gatewayId.trim() !== (credential?.gatewayId ?? ""));
+    ((needsRouting &&
+      (accountId.trim() !== (credential?.accountId ?? "") ||
+        gatewayId.trim() !== (credential?.gatewayId ?? ""))) ||
+      (selected !== undefined && dataRetentionDirty(selected, zeroDataRetention, credential)));
 
   /** Opens a connection (by id) or a new one (null) for the provider. */
   function chooseProvider(
@@ -387,6 +390,7 @@ export function useModelSettings(onClose: () => void, scope: SettingsScope) {
         thinkingLevel,
         accountId,
         gatewayId,
+        zeroDataRetention,
       },
       selected,
       credential,
