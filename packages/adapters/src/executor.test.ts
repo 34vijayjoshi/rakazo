@@ -2245,6 +2245,7 @@ describe("createRunExecutor", () => {
         findFirst: vi.fn(async () => ({ id: "group-thread-1" })),
       },
       agentSkill: {
+        findFirst: vi.fn(async () => null),
         findMany: vi.fn(async () => []),
       },
       $transaction: vi.fn(async (callback: (tx: unknown) => Promise<unknown>) =>
@@ -2263,6 +2264,7 @@ describe("createRunExecutor", () => {
           task: { create: taskCreate },
           run: {
             create: runCreate,
+            findFirst: vi.fn(async () => null),
             findMany: vi.fn(async () => []),
             findUnique: vi.fn(async () => null),
           },
@@ -2340,6 +2342,7 @@ describe("createRunExecutor", () => {
           task: { create: taskCreate },
           run: {
             create: runCreate,
+            findFirst: vi.fn(async () => null),
             findMany: vi.fn(async () => []),
             findUnique: vi.fn(async () => null),
           },
@@ -2585,6 +2588,7 @@ describe("createRunExecutor", () => {
           task: { create: taskCreate },
           run: {
             create: runCreate,
+            findFirst: vi.fn(async () => null),
             findMany: vi.fn(async () => []),
             findUnique: vi.fn(async () => null),
           },
@@ -2665,6 +2669,7 @@ describe("createRunExecutor", () => {
           task: { create: taskCreate },
           run: {
             create: runCreate,
+            findFirst: vi.fn(async () => null),
             findMany: vi.fn(async () => []),
             findUnique: vi.fn(async () => null),
           },
