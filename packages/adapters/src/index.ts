@@ -150,6 +150,7 @@ export * from "./model-credit-reconciler.js";
 export * from "./model-roles.js";
 export * from "./model-secret.js";
 export * from "./model-selection.js";
+export * from "./model-settings.js";
 export * from "./model-vision.js";
 export * from "./monid-web.js";
 export * from "./none-sandbox.js";

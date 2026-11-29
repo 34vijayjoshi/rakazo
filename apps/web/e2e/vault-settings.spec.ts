@@ -60,7 +60,7 @@ test("saves a contact, a card billed to it, and a login from Settings, showing n
   await expect(detail.getByText("Home", { exact: true })).toBeVisible();
   await captureScreenshot(page, testInfo, "vault-card-detail");
   // The item opens in the Settings panel itself, and Back returns to the list.
-  await page.getByTestId("vault-back").click();
+  await page.getByTestId("settings-back").click();
   await expect(rows).toHaveCount(3);
 
   const listed = JSON.stringify(await rpc(page, "vault/list", { scope: "account" }));

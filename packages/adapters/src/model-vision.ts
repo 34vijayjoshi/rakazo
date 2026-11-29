@@ -96,6 +96,21 @@ export function resolveModelRefForVisionCheck(
   return { provider: normalizedProvider, id: normalizedId };
 }
 
+function visionModel(provider: string, modelId: string) {
+  const models = catalogModels();
+  const model = models.getModel(provider, modelId);
+  if (!model && provider !== "openrouter" && provider !== OPENAI_COMPATIBLE_PROVIDER_ID)
+    return models.getModel("openrouter", modelId);
+  return model;
+}
+
+export function catalogKnowsModel(provider: string, modelId: string): boolean {
+  const resolved = resolveModelRefForVisionCheck(provider, modelId);
+  if (!resolved.provider || !resolved.id || resolved.provider === OPENAI_COMPATIBLE_PROVIDER_ID)
+    return false;
+  return Boolean(visionModel(resolved.provider, resolved.id));
+}
+
 /**
  * Unknown models are treated as text-only. An explicit connection capability
  * override is honored for OpenAI-compatible models. For Codex, `acceptsImages`
@@ -108,21 +123,20 @@ export function modelAcceptsImageInput(
 ): boolean {
   const resolved = resolveModelRefForVisionCheck(provider, modelId);
   if (!resolved.provider || !resolved.id) return false;
-  if (acceptsImages && resolved.provider === OPENAI_COMPATIBLE_PROVIDER_ID) return true;
-
-  const models = catalogModels();
-  let model = models.getModel(resolved.provider, resolved.id);
-  if (
-    !model &&
-    resolved.provider !== "openrouter" &&
-    resolved.provider !== OPENAI_COMPATIBLE_PROVIDER_ID
-  ) {
-    model = models.getModel("openrouter", resolved.id);
-  }
-  model ??= liveModelSibling(models, resolved.provider, resolved.id);
-  if (model && resolved.provider === CHATGPT_OAUTH_PROVIDER) {
-    model = withLiveImageInput(model, acceptsImages);
-  }
+  if (resolved.provider === OPENAI_COMPATIBLE_PROVIDER_ID)
+    return (
+      acceptsImages ??
+      Boolean(catalogModels().getModel(resolved.provider, resolved.id)?.input.includes("image"))
+    );
+  const known = visionModel(resolved.provider, resolved.id);
+  if (known)
+    return (
+      resolved.provider === CHATGPT_OAUTH_PROVIDER
+        ? withLiveImageInput(known, acceptsImages)
+        : known
+    ).input.includes("image");
+  if (acceptsImages !== undefined) return acceptsImages;
+  const model = liveModelSibling(catalogModels(), resolved.provider, resolved.id);
   return Boolean(model?.input.includes("image"));
 }
 
