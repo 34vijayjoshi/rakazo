@@ -1715,26 +1715,28 @@ describe("Pi connector tool dispatch", () => {
       stopReason: "stop",
     };
 
-    const consume = async () => {
-      for await (const _event of new PiAgentRuntime().run(
-        {
-          botId: "b",
-          threadId: "t",
-          runId: "fabricated-claim",
-          prompt: "what does the pricing page say?",
-          instructions: "Use the destination tool, then tell the user what happened.",
-          history: [],
-          tools: [destinationTool],
-          model: { provider: "test", id: "dispatch-test-model" },
-          executeTool: vi.fn(async () => ({ ok: true })),
-        },
-        { signal: new AbortController().signal },
-      )) {
-        // drain
-      }
-    };
+    const events: Array<{ type: string; text?: string }> = [];
+    for await (const event of new PiAgentRuntime().run(
+      {
+        botId: "b",
+        threadId: "t",
+        runId: "fabricated-claim",
+        prompt: "what does the pricing page say?",
+        instructions: "Use the destination tool, then tell the user what happened.",
+        history: [],
+        tools: [destinationTool],
+        model: { provider: "test", id: "dispatch-test-model" },
+        executeTool: vi.fn(async () => ({ ok: true })),
+      },
+      { signal: new AbortController().signal },
+    )) {
+      events.push(event as { type: string; text?: string });
+    }
 
-    await expect(consume()).rejects.toThrow(/no such tool call is in this run/);
+    expect(events.find((e) => e.type === "done")).toEqual({
+      type: "done",
+      text: "I couldn't complete that action right now. Please try again.",
+    });
   });
 
   it("passes a reply whose tool step really ran this run", async () => {

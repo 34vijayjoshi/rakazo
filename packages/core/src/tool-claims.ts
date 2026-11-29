@@ -150,3 +150,15 @@ export function unsupportedToolClaimText(claims: readonly ToolClaim[]): string {
   const names = claims.map((claim) => `\`${claim.label}\``).join(", ");
   return `This reply says ${names} happened, but no such tool call is in this run. A step line only appears when the tool actually ran. Answer again without claiming that work, or make the calls now.`;
 }
+
+/**
+ * Honest user-facing fallback when a model keeps fabricating tool step lines
+ * after internal retries are exhausted. Never repeats a tool step shape and
+ * never exposes the internal guard instruction as a provider error.
+ */
+export function honestToolClaimFailureText(claims: readonly ToolClaim[]): string {
+  if (claims.length > 0 && claims.every((claim) => claim.toolName === "remember")) {
+    return "I couldn't save that to memory right now. Please try again.";
+  }
+  return "I couldn't complete that action right now. Please try again.";
+}
