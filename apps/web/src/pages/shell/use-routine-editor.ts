@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Bot, Routine, ThinkingLevel, ThreadSnapshot } from "@rakazo/contracts";
 import { isIdentityConfirmationRequired } from "@rakazo/contracts";
-import { cronFromPreset } from "@rakazo/core";
+import { cronFromPreset, routineCanEnd, routineDraftEndsAt, routineEndUpdate } from "@rakazo/core";
 import type { ComponentProps, Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { REVEAL_MS } from "../../components/vault/VaultItemDetail";
@@ -12,6 +12,7 @@ import type { RoutineDraftState } from "../../lib/routine-draft";
 import {
   draftStateFromRoutine,
   emptyRoutineDraftState,
+  routineDraftEventTriggered,
   routineNeedsOneShotArm,
   watchFromDraft,
 } from "../../lib/routine-draft";
@@ -232,6 +233,11 @@ export function useRoutineEditor({
               });
             }
             const crons = routineDraft.schedules.map(cronFromPreset);
+            const repeats = routineCanEnd(
+              crons,
+              watch !== null,
+              routineDraftEventTriggered(routineDraft),
+            );
             const model = routineDraft.modelKey ? parseModelOptionKey(routineDraft.modelKey) : null;
             const routineModel = {
               modelProvider: model?.provider ?? null,
@@ -278,14 +284,16 @@ export function useRoutineEditor({
                   ? routineModel
                   : {}),
                 ...(runAt ? { runAt } : {}),
+                ...routineEndUpdate(targetRoutine, routineDraft.endsOn, repeats),
               });
             } else {
+              const createTimezone = timezone ?? localTimezone();
               saved = await rpc.routines.create({
                 botId: targetBotId,
                 name: routineDraft.name || t`Routine`,
                 prompt: routineDraft.prompt || t`Check in.`,
                 crons,
-                timezone: timezone ?? localTimezone(),
+                timezone: createTimezone,
                 active: routineDraft.active,
                 notify: true,
                 webhookEnabled: routineDraft.webhookEnabled,
@@ -294,6 +302,7 @@ export function useRoutineEditor({
                 messageProvider: routineDraft.messageProvider,
                 emailSenders: routineDraft.emailSenders,
                 watch,
+                endsAt: routineDraftEndsAt(routineDraft.endsOn, repeats, createTimezone),
                 ...routineModel,
               });
             }

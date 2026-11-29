@@ -46,6 +46,7 @@ import {
   pipedreamConfigFromEnv,
 } from "./pipedream-connector.js";
 import { reconcilePurchases } from "./purchase-poll.js";
+import { deleteStrandedEndedRoutines } from "./routine-end.js";
 import { createStrategicInitiativeReconciler } from "./strategic-initiative.js";
 import { createWebProvider } from "./web-provider-factory.js";
 
@@ -302,5 +303,6 @@ export function createRunReconciler(
     reconcileAuditLog: createAuditLogReconciler(prisma, auditLogConfig()),
     reconcileApprovalExpiry: createApprovalExpirySweeper(prisma),
     reconcileIdleComputers: createIdleComputerSweeper({ prisma, jobs }),
+    reconcileEndedRoutines: () => deleteStrandedEndedRoutines({ prisma }),
   });
 }

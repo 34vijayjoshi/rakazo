@@ -21,6 +21,17 @@ export function routineNeedsOneShotArm(
   return isOneShotRoutineCrons(crons) && !routine.nextRunAt && !routine.lastRunAt;
 }
 
+export function routineDraftEventTriggered(
+  draft: Pick<
+    RoutineDraftState,
+    "webhookEnabled" | "githubEnabled" | "messageProvider" | "emailSenders"
+  >,
+): boolean {
+  return Boolean(
+    draft.webhookEnabled || draft.githubEnabled || draft.messageProvider || draft.emailSenders,
+  );
+}
+
 export type RoutineDraftState = RoutineDraft & {
   webhookEnabled: boolean;
   githubEnabled: boolean;

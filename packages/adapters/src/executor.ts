@@ -134,6 +134,7 @@ import { spentToolCallBudget } from "./pi-runtime-tools.js";
 import { loadPurchaseRedactions } from "./purchase-service.js";
 import { loadReplyContext, messageToAgentHistoryText } from "./reply-context.js";
 import { backOffRoutineAfterAccountError } from "./routine-backoff.js";
+import { lastRoutineRunInstruction, routineEnded } from "./routine-end.js";
 import { lateRoutineRunDueAt, lateRoutineRunInstruction } from "./routine-lateness.js";
 import { lazyRunComputer } from "./run-computer.js";
 import type {
@@ -1680,21 +1681,32 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           // Timezone is optional context; a lookup failure must not prevent a run.
         }
         let lateRoutineNote: string | undefined;
+        let lastRoutineNote: string | undefined;
         const lateSince = current.lateSince ?? firstLateSince;
-        if (lateSince && run.routineId) {
+        if (run.trigger === "routine" && run.routineId) {
           try {
             const routine = await deps.prisma.routine.findUnique({
               where: { id: run.routineId },
-              select: { timezone: true },
+              select: {
+                timezone: true,
+                crons: true,
+                watch: true,
+                endsAt: true,
+                active: true,
+                nextRunAt: true,
+              },
             });
-            if (routine)
-              lateRoutineNote = lateRoutineRunInstruction(
-                lateSince,
-                executionStartedAt,
-                routine.timezone,
-              );
+            if (routine) {
+              if (routineEnded(routine)) lastRoutineNote = lastRoutineRunInstruction();
+              if (lateSince)
+                lateRoutineNote = lateRoutineRunInstruction(
+                  lateSince,
+                  executionStartedAt,
+                  routine.timezone,
+                );
+            }
           } catch {
-            // Lateness is optional context; a lookup failure must not prevent a run.
+            // Routine context is optional; a lookup failure must not prevent a run.
           }
         }
         const sharedSpaceNote = people
@@ -1719,6 +1731,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           // the timestamp; only the compacted summary, which changes on compaction alone,
           // stays at the head of history.
           recalledMemory ? redactSecrets(recalledMemory, runSecrets) : undefined,
+          lastRoutineNote,
           lateRoutineNote,
           sharedSpaceNote,
         ]

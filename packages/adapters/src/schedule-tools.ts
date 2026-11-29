@@ -19,6 +19,15 @@ import { Prisma, runAsSystemInTransaction } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 
 import { localDateTime } from "./current-time.js";
+import {
+  hasRoutineEvents,
+  newRoutineEnd,
+  routineEndError,
+  routineEnded,
+  routineEndFromText,
+  routineEndInZone,
+  runBeforeEnd,
+} from "./routine-end.js";
 import { finishRoutineHandover } from "./routine-handover.js";
 import { validateRoutineWatch } from "./routine-watch.js";
 
@@ -241,24 +250,38 @@ export function resolveScheduleTiming(
   }
 }
 
-function nowIn(timezone: string): string {
-  const now = new Date();
-  return `It is now ${localDateTime(now, timezone) ?? now.toISOString()} in ${timezone}.`;
-}
-
 /** The stored timing as the bot should report it: in the routine's timezone, with the next run. */
 export function describeRoutineTiming(row: {
   crons: string[];
   timezone: string;
   nextRunAt: Date | null;
+  endsAt?: Date | null;
 }) {
+  const local = (at: Date) => localDateTime(at, row.timezone) ?? at.toISOString();
   return {
     timezone: row.timezone,
     ...(row.crons.length ? { schedule: row.crons.map((cron) => formatCron(cron)).join("; ") } : {}),
-    nextRun: row.nextRunAt
-      ? (localDateTime(row.nextRunAt, row.timezone) ?? row.nextRunAt.toISOString())
-      : null,
+    nextRun: row.nextRunAt ? local(row.nextRunAt) : null,
+    ...(row.endsAt ? { endAt: local(row.endsAt) } : {}),
   };
+}
+
+function nowIn(timezone: string): string {
+  const now = new Date();
+  return `It is now ${localDateTime(now, timezone) ?? now.toISOString()} in ${timezone}.`;
+}
+
+function withNow(error: string, timezone: string): string {
+  return `${error} ${nowIn(timezone)}`;
+}
+
+function toolRoutineEnd(
+  value: string | undefined,
+  timezone: string,
+  timing: Parameters<typeof newRoutineEnd>[2],
+): { endsAt: Date | null } | { error: string } {
+  const end = newRoutineEnd(value, timezone, timing);
+  return "error" in end ? { error: withNow(end.error, timezone) } : end;
 }
 
 function validateRepeatingCron(cron: string): string | null {
@@ -350,6 +373,7 @@ export async function changeUserTimezone(
           nextRunAt: true,
           active: true,
           watch: true,
+          endsAt: true,
         },
       });
       // Rows whose next run keeps its instant move their zone label in one write; only
@@ -357,7 +381,11 @@ export async function changeUserTimezone(
       const relabeled: string[] = [];
       for (const routine of routines) {
         const nextRunAt = nextRunAtAfterTimezoneMove(routine, timezone);
-        if (nextRunAt?.getTime() === routine.nextRunAt?.getTime()) {
+        const endsAt = routineEndInZone(routine.endsAt, routine.timezone, timezone);
+        if (
+          nextRunAt?.getTime() === routine.nextRunAt?.getTime() &&
+          endsAt?.getTime() === routine.endsAt?.getTime()
+        ) {
           relabeled.push(routine.id);
           continue;
         }
@@ -370,7 +398,7 @@ export async function changeUserTimezone(
             timezone: user.timezone,
             nextRunAt: routine.nextRunAt,
           },
-          data: { timezone, nextRunAt },
+          data: { timezone, nextRunAt, endsAt },
         });
         if (count === 1 && routine.active && nextRunAt) {
           woken.push({ id: routine.id, nextRunAt });
@@ -409,11 +437,13 @@ function nextRunAtAfterTimezoneMove(
     nextRunAt: Date | null;
     active: boolean;
     watch: unknown;
+    endsAt: Date | null;
   },
   timezone: string,
 ): Date | null {
   if (
     !routine.active ||
+    routineEnded(routine) ||
     routine.watch != null ||
     isOneShotRoutineCrons(routine.crons) ||
     routine.crons.length === 0
@@ -491,6 +521,7 @@ export async function createScheduleFromTool(
     prompt: string;
     timezone?: string;
     schedule: Record<string, unknown>;
+    endAt?: string;
   },
 ) {
   const routineBotId = input.target?.botId ?? input.botId;
@@ -523,6 +554,13 @@ export async function createScheduleFromTool(
   const insertRoutine = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
     const resolved = resolveScheduleTiming(input.schedule, timezone);
     if (!resolved.ok) return { error: resolved.error } as const;
+    const end = toolRoutineEnd(input.endAt, timezone, {
+      crons: [resolved.cron],
+      watch: null,
+      nextRunAt: resolved.nextRunAt,
+      events: false,
+    });
+    if ("error" in end) return { error: end.error } as const;
     wakeAt = resolved.nextRunAt;
     return client.routine.create({
       data: {
@@ -537,6 +575,7 @@ export async function createScheduleFromTool(
         notify: true,
         active: true,
         nextRunAt: resolved.nextRunAt,
+        endsAt: end.endsAt,
       },
     });
   };
@@ -594,6 +633,7 @@ export function scheduleCreateFields(args: Record<string, unknown>) {
     prompt: String(args.prompt ?? ""),
     timezone: args.timezone ? String(args.timezone) : undefined,
     schedule: compactScheduleInput({ ...scheduleTimingArgs(args), watch: args.watch }),
+    endAt: isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
   };
 }
 
@@ -619,15 +659,21 @@ export async function scheduleCreateError(
       return parsedTimezone.error.issues.map((issue) => issue.message).join("; ");
     }
   }
+  const timezone = async () => input.timezone ?? (await userTimeZone(prisma, input.userId));
+  const endError = async (timing: { crons: string[]; watch: unknown; nextRunAt: Date | null }) => {
+    if (input.endAt === undefined) return undefined;
+    const zone = await timezone();
+    const end = toolRoutineEnd(input.endAt, zone, { ...timing, events: false });
+    return "error" in end ? end.error : undefined;
+  };
   if (input.schedule.watch !== undefined) {
     const parsed = scheduleWatch(input.schedule);
-    return parsed.success ? undefined : parsed.error;
+    if (!parsed.success) return parsed.error;
+    return endError({ crons: [], watch: parsed.data, nextRunAt: new Date(Date.now() + 2_000) });
   }
-  const resolved = resolveScheduleTiming(
-    input.schedule,
-    input.timezone ?? (await userTimeZone(prisma, input.userId)),
-  );
-  return resolved.ok ? undefined : resolved.error;
+  const resolved = resolveScheduleTiming(input.schedule, await timezone());
+  if (!resolved.ok) return resolved.error;
+  return endError({ crons: [resolved.cron], watch: null, nextRunAt: resolved.nextRunAt });
 }
 
 /** The watch of a `schedule_create` call, which takes no other timing. */
@@ -674,6 +720,7 @@ async function createWatchFromTool(
     prompt: string;
     timezone?: string;
     schedule: Record<string, unknown>;
+    endAt?: string;
   },
 ) {
   const parsed = scheduleWatch(input.schedule);
@@ -692,8 +739,15 @@ async function createWatchFromTool(
   const nextRunAt = new Date(Date.now() + 2_000);
   // As with a timed routine, a defaulted zone is read under a share lock in the same
   // transaction as the insert, so a zone change cannot cross the creation.
-  const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) =>
-    client.routine.create({
+  const insertWatch = (client: Pick<Prisma.TransactionClient, "routine">, timezone: string) => {
+    const end = toolRoutineEnd(input.endAt, timezone, {
+      crons: [],
+      watch: parsed.data,
+      nextRunAt,
+      events: false,
+    });
+    if ("error" in end) return { error: end.error } as const;
+    return client.routine.create({
       data: {
         spaceId: input.spaceId,
         botId: input.botId,
@@ -707,8 +761,10 @@ async function createWatchFromTool(
         active: true,
         watch: parsed.data as Prisma.InputJsonValue,
         nextRunAt,
+        endsAt: end.endsAt,
       },
     });
+  };
   const row =
     input.timezone !== undefined
       ? await insertWatch(deps.prisma, input.timezone)
@@ -716,6 +772,7 @@ async function createWatchFromTool(
           const timezone = await sharedAccountZone(tx, input.userId);
           return insertWatch(tx, timezone);
         });
+  if ("error" in row) return { error: row.error };
   try {
     await deps.jobs.enqueue(routineWakeupJob(row.id, nextRunAt));
   } catch {
@@ -740,6 +797,7 @@ async function createWatchFromTool(
     routineId: row.id,
     name: row.name,
     watch: parsed.data,
+    ...(row.endsAt ? { endAt: describeRoutineTiming(row).endAt } : {}),
     note: `Takes a first reading now, then checks every ${parsed.data.everyMinutes} minutes and runs only when it changes.`,
   };
 }
@@ -838,6 +896,7 @@ export async function updateScheduleFromTool(
     active?: boolean;
     timezone?: string;
     schedule: Record<string, unknown>;
+    endAt?: string;
   },
 ) {
   const routineId = input.routineId.trim();
@@ -874,12 +933,25 @@ export async function updateScheduleFromTool(
     }
     timezone = parsed.data;
   }
+  const end = routineEndFromText(input.endAt, timezone);
+  if ("error" in end) return end;
+  const endsAt =
+    end.endsAt === undefined
+      ? routineEndInZone(existing.endsAt, existing.timezone, timezone)
+      : end.endsAt;
+  const endChanged = endsAt?.getTime() !== existing.endsAt?.getTime();
   const hasTiming = SCHEDULE_TIMING_FIELDS.some((field) =>
     isScheduleValueProvided(input.schedule[field]),
   );
   const retime =
     hasTiming || isScheduleValueProvided(input.schedule.startAt) || timezone !== existing.timezone;
-  if (!retime && name === undefined && prompt === undefined && input.active === undefined) {
+  if (
+    !retime &&
+    name === undefined &&
+    prompt === undefined &&
+    input.active === undefined &&
+    input.endAt === undefined
+  ) {
     return { error: "Nothing to update." };
   }
   if (retime && existing.watch != null) {
@@ -915,18 +987,37 @@ export async function updateScheduleFromTool(
     if (!resolved.ok) return { error: resolved.error };
     crons = [resolved.cron];
     nextRunAt = carried ?? resolved.nextRunAt;
-  } else if (active && !(existing.active && existing.nextRunAt)) {
+    if (routineEnded(existing)) nextRunAt = runBeforeEnd(nextRunAt, endsAt);
+  } else if (
+    active &&
+    !(existing.active && existing.nextRunAt) &&
+    (!routineEnded(existing) || endChanged)
+  ) {
     // Resuming: a watch checks right away, a repeat picks its next occurrence from now.
     if (existing.watch != null) nextRunAt = new Date(Date.now() + 2_000);
     else if (oneShot) {
       if (!existing.nextRunAt || existing.nextRunAt.getTime() <= Date.now()) {
         return { error: "This one-time schedule has no time left; give a new runAt." };
       }
-    } else nextRunAt = nextCronDateAcross(crons, new Date(), timezone);
+    } else {
+      const next = nextCronDateAcross(crons, new Date(), timezone);
+      nextRunAt = routineEnded(existing) ? runBeforeEnd(next, endsAt) : next;
+    }
   }
   if (!active) nextRunAt = null;
+  const endError = routineEndError(
+    { endsAt, crons, watch: existing.watch, nextRunAt, events: hasRoutineEvents(existing) },
+    {
+      end: end.endsAt !== undefined && endChanged,
+      nextRun: endChanged || nextRunAt?.getTime() !== existing.nextRunAt?.getTime(),
+    },
+  );
+  if (endError) return { error: withNow(endError, timezone) };
   const timingChanged =
-    retime || active !== existing.active || nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
+    retime ||
+    endChanged ||
+    active !== existing.active ||
+    nextRunAt?.getTime() !== existing.nextRunAt?.getTime();
 
   // The scope is part of the write, so the routine cannot change hands between the read and it.
   // A name or prompt edit writes only those fields, so a run claimed meanwhile keeps its advance;
@@ -948,6 +1039,7 @@ export async function updateScheduleFromTool(
       ...(name === undefined ? {} : { name }),
       ...(prompt === undefined ? {} : { prompt }),
       ...(timingChanged ? { crons, timezone, active, nextRunAt } : {}),
+      ...(endChanged ? { endsAt } : {}),
     },
   });
   if (count === 0) {
@@ -991,7 +1083,7 @@ export async function updateScheduleFromTool(
     crons,
     nextRunAt: nextRunAt?.toISOString() ?? null,
     oneShot: isOneShotRoutineCrons(crons),
-    ...describeRoutineTiming({ crons, timezone, nextRunAt }),
+    ...describeRoutineTiming({ crons, timezone, nextRunAt, endsAt }),
   };
 }
 

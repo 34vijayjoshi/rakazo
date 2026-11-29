@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import type { Routine } from "@rakazo/contracts";
 import type { CronLabels } from "@rakazo/core";
-import { ENGLISH_CRON_LABELS, formatCron } from "@rakazo/core";
+import { ENGLISH_CRON_LABELS, formatCron, formatRoutineEnd } from "@rakazo/core";
 import { Button, Empty, EmptyHeader, EmptyMedia, EmptyTitle } from "@rakazo/ui-web";
 import type { LucideIcon } from "lucide-react";
 import {
@@ -21,11 +21,16 @@ import { cronLabels } from "../lib/cron";
 export function routineTriggerSummary(
   routine: Routine,
   labels: CronLabels = ENGLISH_CRON_LABELS,
+  locale = "en",
 ): string {
   if (!routine.active) return t`Paused`;
   // Schedules first: they say when it runs, so they matter most when the line is cut off.
   const parts: string[] = routine.crons.map((cron) => formatCron(cron, labels));
   if (routine.watch) parts.push(t`When something changes`);
+  if (routine.endsAt) {
+    const end = formatRoutineEnd(routine.endsAt, routine.timezone, locale);
+    parts.push(t`until ${end}`);
+  }
   if (routine.messageProvider === "slack") parts.push(t`Slack message`);
   else if (routine.messageProvider === "teams") parts.push(t`Teams message`);
   else if (routine.messageProvider) parts.push(t`Message event`);
@@ -141,7 +146,9 @@ function RoutineListRow({
             {routine.name}
           </span>
           <span className="flex min-w-0 gap-2 text-body-sm text-muted-foreground/80">
-            <span className="truncate">{routineTriggerSummary(routine, scheduleLabels)}</span>
+            <span className="truncate">
+              {routineTriggerSummary(routine, scheduleLabels, i18n.locale)}
+            </span>
             {routine.modelProvider && routine.modelId ? (
               <span className="truncate">{routine.modelId}</span>
             ) : null}

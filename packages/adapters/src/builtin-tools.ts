@@ -191,17 +191,25 @@ const startAtSpec = {
     "ISO date or datetime a repeating schedule starts; the first run is the first match at or after it. Without an offset, read in timezone. If you already did this period's work yourself, set startAt so the first run does not repeat it.",
 };
 
+const endAtDescription =
+  "ISO date or datetime it stops; a date alone includes that day. Without an offset, read in timezone.";
+
+const endAtSpec = { type: "string", description: endAtDescription };
+
 function scheduleCreateBranch(
   active: readonly (keyof typeof scheduleTimingSpecs)[],
   extraProperties: Record<string, unknown> = {},
+  ends = true,
 ) {
   const activeNames = new Set<string>(active);
   const properties: Record<string, unknown> = { ...extraProperties, ...scheduleCreateProperties };
   for (const name of scheduleTimingNames) {
     properties[name] = activeNames.has(name) ? scheduleTimingSpecs[name] : blankScheduleTiming;
   }
-  properties.startAt =
-    activeNames.has("cron") || activeNames.has("every") ? startAtSpec : blankScheduleTiming;
+  const repeats = activeNames.has("cron") || activeNames.has("every");
+  properties.startAt = repeats ? startAtSpec : blankScheduleTiming;
+  properties.endAt =
+    ends && (repeats || activeNames.has("watch")) ? endAtSpec : blankScheduleTiming;
   return {
     type: "object",
     properties,
@@ -230,11 +238,11 @@ const childRoutineTargetProperties = {
 /** Same exactly-one-timing-method rule as schedule_create, plus the target bot. */
 const createChildRoutineInputSchema = {
   oneOf: [
-    scheduleCreateBranch(["cron"], childRoutineTargetProperties),
-    scheduleCreateBranch(["every", "unit"], childRoutineTargetProperties),
-    scheduleCreateBranch(["runAt"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delayMinutes"], childRoutineTargetProperties),
-    scheduleCreateBranch(["delaySeconds"], childRoutineTargetProperties),
+    scheduleCreateBranch(["cron"], childRoutineTargetProperties, false),
+    scheduleCreateBranch(["every", "unit"], childRoutineTargetProperties, false),
+    scheduleCreateBranch(["runAt"], childRoutineTargetProperties, false),
+    scheduleCreateBranch(["delayMinutes"], childRoutineTargetProperties, false),
+    scheduleCreateBranch(["delaySeconds"], childRoutineTargetProperties, false),
   ],
 };
 
@@ -1708,7 +1716,7 @@ export const builtinAgentTools: ConnectorTool[] = [
   {
     name: "schedule_create",
     description:
-      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today.',
+      'Create a reminder or recurring job for this bot. Use for "remind me in 10 minutes" or "every morning send a joke". Repeats: cron or every/unit (min 1 minute), optionally from startAt and until endAt, when it is deleted; for a limited stretch, one routine with endAt, not one per run. One-shot: runAt, delayMinutes, or delaySeconds. A repeating job carries out the user\'s lasting request each time, not a copy of what was decided today.',
     inputSchema: scheduleCreateInputSchema,
   },
   {
@@ -1730,6 +1738,7 @@ export const builtinAgentTools: ConnectorTool[] = [
         every: scheduleTimingSpecs.every,
         unit: scheduleTimingSpecs.unit,
         startAt: startAtSpec,
+        endAt: { type: "string", description: `${endAtDescription} "none" removes it.` },
         runAt: scheduleTimingSpecs.runAt,
         delayMinutes: scheduleTimingSpecs.delayMinutes,
         delaySeconds: scheduleTimingSpecs.delaySeconds,

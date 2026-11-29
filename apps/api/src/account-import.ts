@@ -847,6 +847,7 @@ class AccountImporter implements ArchiveSink {
             modelId: record.modelId,
             thinkingLevel: record.thinkingLevel,
             watch: jsonValue(record.watch),
+            endsAt: record.endsAt ? new Date(record.endsAt) : null,
             createdAt: new Date(record.createdAt),
           },
         });

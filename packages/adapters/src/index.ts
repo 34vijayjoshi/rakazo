@@ -192,6 +192,13 @@ export * from "./realtime.js";
 export * from "./release-watch.js";
 export * from "./remote-mcp.js";
 export * from "./resend-email.js";
+export {
+  hasRoutineEvents,
+  routineEndError,
+  routineEnded,
+  routineEndInZone,
+  runBeforeEnd,
+} from "./routine-end.js";
 export { finishRoutineHandover } from "./routine-handover.js";
 export * from "./routine-watch.js";
 export { notifyMemberMessage } from "./run-notifications.js";

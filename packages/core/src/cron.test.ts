@@ -9,6 +9,7 @@ import {
   ENGLISH_CRON_LABELS,
   formatCron,
   hasMixedOneShotSchedule,
+  isEndOfZonedDay,
   isOneShotRoutineCrons,
   localizedClock,
   nextCronDate,
@@ -23,6 +24,7 @@ import {
   resolveRoutineNextRunAt,
   russianInterval,
   zonedDateTime,
+  zonedEndDateTime,
 } from "./cron.js";
 
 describe("polishPluralCategory", () => {
@@ -758,4 +760,18 @@ describe("anchored routine intervals", () => {
       ).toEqual(new Date("2026-01-31T00:00:00Z"));
     },
   );
+});
+
+describe("zonedEndDateTime", () => {
+  it("ends a date alone at the last moment of that day in the timezone", () => {
+    const end = zonedEndDateTime("2026-11-30", "America/New_York");
+    expect(end?.toISOString()).toBe("2026-12-01T04:59:59.999Z");
+    expect(end && isEndOfZonedDay(end, "America/New_York")).toBe(true);
+  });
+
+  it("reads a time as zonedDateTime does", () => {
+    const end = zonedEndDateTime("2026-11-30T18:00", "America/New_York");
+    expect(end?.toISOString()).toBe("2026-11-30T23:00:00.000Z");
+    expect(end && isEndOfZonedDay(end, "America/New_York")).toBe(false);
+  });
 });
