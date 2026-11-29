@@ -2451,3 +2451,41 @@ it.each([
     expect(onSend.mock.calls[0]?.[0]).toBe("please book the flight and a hotel");
   },
 );
+
+it("opens the attach menu when Attach file (+) is clicked and binds Upload files to the file input", () => {
+  const onAttachmentPick = vi.fn(() => true);
+  renderComposer(async () => true, { onAttachmentPick });
+
+  const attachButton = container?.querySelector<HTMLButtonElement>(
+    'button[aria-label="Attach file"]',
+  );
+  expect(attachButton).not.toBeNull();
+  expect(container?.querySelector('[data-testid="composer-attach-menu"]')).toBeNull();
+
+  act(() => {
+    attachButton?.click();
+  });
+
+  const menu = container?.querySelector('[data-testid="composer-attach-menu"]');
+  expect(menu).not.toBeNull();
+  const uploadLabel = container?.querySelector<HTMLLabelElement>(
+    '[data-testid="composer-attach-upload"]',
+  );
+  const fileInput = container?.querySelector<HTMLInputElement>('input[type="file"]');
+  expect(uploadLabel).not.toBeNull();
+  expect(fileInput).not.toBeNull();
+  expect(uploadLabel?.htmlFor).toBe(fileInput?.id);
+
+  // Simulate choosing a .txt and a .docx via the native file input
+  const txt = new File(["hello"], "notes.txt", { type: "text/plain" });
+  const docx = new File(["doc"], "brief.docx", {
+    type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  });
+  Object.defineProperty(fileInput!, "files", { value: [txt, docx], configurable: true });
+  act(() => {
+    fileInput!.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+
+  expect(onAttachmentPick).toHaveBeenCalledTimes(1);
+  expect(container?.querySelector('[data-testid="composer-attach-menu"]')).toBeNull();
+});
