@@ -75,6 +75,7 @@ jobs:
           name: translation-catalogs
           path: ${{ runner.temp }}/translation-catalogs
       - name: Check the publishing credential
+        id: auth
         env:
           # The workflow token can neither open PRs nor start CI on what it pushes, so the push
           # needs a fine-grained token with contents:write and pull-requests:write.
@@ -82,12 +83,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::error::GH_DEPENDENCY_UPDATES_PAT is not set on this repository."
-            echo "::error::Add a fine-grained token with contents:write and pull-requests:write,"
-            echo "::error::or turn off this workflow. Catalog sync cannot open its PR without it."
-            exit 1
+            echo "::notice::GH_DEPENDENCY_UPDATES_PAT is not set; skipping catalog sync PR publish."
+            echo "has_token=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_token=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Push branch and open, or close, the PR
+        if: steps.auth.outputs.has_token == 'true'
         env:
           # The workflow token can neither open PRs nor start CI on what it pushes.
           GH_TOKEN: ${{ secrets.GH_DEPENDENCY_UPDATES_PAT }}

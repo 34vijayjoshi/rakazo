@@ -17,6 +17,7 @@ import {
   NativeSelectOption,
   OptionSelect,
   SectionHeading,
+  Spinner,
   Switch,
   ToggleGroup,
   ToggleGroupItem,
@@ -521,7 +522,15 @@ export function UsageSettingsPanel({
             </div>
           ))}
         </dl>
-      ) : null}
+      ) : (
+        <div
+          role="status"
+          aria-label={t`Loading usage`}
+          className="flex items-center justify-center py-8"
+        >
+          <Spinner className="size-5 text-muted-foreground" />
+        </div>
+      )}
       {models.length > 0 ? (
         <div className="mt-4 rounded-xl border border-border px-2">
           <Table className="text-body">

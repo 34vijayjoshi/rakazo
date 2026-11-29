@@ -71,6 +71,7 @@ export const Transcript = memo(function Transcript({
   showToolActivity,
   olderCursor,
   unreadAfterSeq,
+  loading = false,
   loadingOlder,
   answerableAskIds,
   dismissableAskIds,
@@ -115,6 +116,7 @@ export const Transcript = memo(function Transcript({
   olderCursor: number | null;
   /** The seq read up to when this chat opened; null when nothing was unread. */
   unreadAfterSeq: number | null;
+  loading?: boolean;
   loadingOlder: boolean;
   answerableAskIds: Set<string>;
   dismissableAskIds: Set<string>;
@@ -530,6 +532,16 @@ export const Transcript = memo(function Transcript({
             : undefined
         }
       >
+        {loading && messages.length === 0 ? (
+          <div
+            data-testid="transcript-loading"
+            role="status"
+            aria-label={t`Loading messages`}
+            className="flex flex-1 items-center justify-center py-12"
+          >
+            <Spinner className="size-5 text-muted-foreground" />
+          </div>
+        ) : null}
         {olderCursor != null ? (
           <Button
             variant="ghost"

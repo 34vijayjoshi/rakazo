@@ -1133,6 +1133,7 @@ function SpaceShell() {
               showToolActivity={showToolActivity}
               olderCursor={activeSnapshot?.olderCursor ?? null}
               unreadAfterSeq={read.unreadAfterSeq}
+              loading={Boolean((active || activeGroup) && !activeSnapshot)}
               loadingOlder={loadingOlder}
               answerableAskIds={answerableAskIds}
               dismissableAskIds={dismissableAskIds}

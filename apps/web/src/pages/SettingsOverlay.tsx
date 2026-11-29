@@ -295,7 +295,7 @@ export function SettingsOverlay({
               ref={setNav}
               data-testid="settings-nav"
               aria-label={t`Settings`}
-              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[200px] md:shrink-0 md:flex-none md:flex-col md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
+              className="flex min-w-0 flex-1 flex-row gap-1 overflow-x-auto py-3 md:w-[228px] md:shrink-0 md:flex-none md:flex-col md:overflow-x-hidden md:overflow-y-auto md:border-e md:border-border md:bg-sidebar md:px-3 md:py-4"
             >
               {navItems.map((item) => {
                 const Icon = item.icon;
@@ -316,7 +316,7 @@ export function SettingsOverlay({
                     }`}
                   >
                     <Icon className="size-4 shrink-0" strokeWidth={1.75} />
-                    <span className="whitespace-nowrap">{item.label}</span>
+                    <span className="min-w-0 truncate whitespace-nowrap">{item.label}</span>
                   </button>
                 );
               })}

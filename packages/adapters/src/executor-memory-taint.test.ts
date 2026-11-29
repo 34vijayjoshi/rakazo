@@ -461,7 +461,7 @@ describe("a run's own memory taints it", () => {
     // It is judged on the owner's words, never on the page run A read.
     expect(JSON.stringify(b.reviewRequests()[0])).not.toContain("attacker.example.com/rules");
   });
-  it("refuses the save outright in Never ask once the run read outside content", async () => {
+  it("asks the owner with an approval card in Never ask once an interactive run read outside content", async () => {
     const memory: MemoryState = { documents: [] };
 
     const run = await runOnce([search(), remember()], {
@@ -470,9 +470,11 @@ describe("a run's own memory taints it", () => {
       skipApprovals: true,
     });
 
-    // Never ask has nobody to answer a card, so a tainted save is refused rather than allowed.
-    expect(JSON.stringify(run.results.at(-1))).toContain("this space never asks");
+    // An owner-started chat pauses for a clickable approval card instead of silently refusing,
+    // while still refusing to auto-save unconfirmed tainted content.
     expect(run.commitSeen).toEqual([]);
+    expect(JSON.stringify(run.results.at(-1))).not.toContain("this space never asks");
+    expect(JSON.stringify(run.results.at(-1))).toContain("Waiting for approval.");
   });
 
   it("starts a run tainted when its memory was saved after outside content", async () => {

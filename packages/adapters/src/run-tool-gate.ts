@@ -394,9 +394,7 @@ export async function gateToolCall(
         steerable:
           guardedInNeverAsk && mode === "never"
             ? !ctx.source.ownerStartedRun ||
-              (MEMORY_WRITE_TOOLS.has(name)
-                ? await isMemoryWriteTainted(ctx)
-                : await isRunTainted(ctx))
+              (MEMORY_WRITE_TOOLS.has(name) ? false : await isRunTainted(ctx))
             : undefined,
         consequential: requiresApprovalByDefault,
         reviewOnly: connectorReadGated,
@@ -406,8 +404,15 @@ export async function gateToolCall(
         // purchase flag is what makes a call ask even when the space never asks.
         purchase: paying || walletAsk,
         // The account default routes every bot without its own model, so even Never ask
-        // must put this owner-only change in front of the owner.
-        alwaysAsk: name === "app_set_default_model",
+        // must put this owner-only change in front of the owner. A tainted memory save in an
+        // owner-started chat asks the owner on a clickable card too, instead of silently denying
+        // it with no prompt in any conversation that ever read outside content.
+        alwaysAsk:
+          name === "app_set_default_model" ||
+          (mode === "never" &&
+            MEMORY_WRITE_TOOLS.has(name) &&
+            memoryWriteGated &&
+            ctx.source.ownerStartedRun),
       });
   // Nobody is there to approve a purchase a webhook run reaches.
   if (paying && run.trigger === "webhook" && plan !== "deny") {
