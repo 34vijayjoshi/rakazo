@@ -135,6 +135,7 @@ export {
   buildAgentMemoryPrompt,
   readAgentMemory,
 } from "./memory-context.js";
+export { latestEndedDate } from "./memory-expiry.js";
 export * from "./memory-provider-factory.js";
 export * from "./messaging-composition.js";
 export * from "./messaging-context.js";
@@ -193,6 +194,13 @@ export * from "./realtime.js";
 export * from "./release-watch.js";
 export * from "./remote-mcp.js";
 export * from "./resend-email.js";
+export {
+  hasRoutineEvents,
+  routineEndError,
+  routineEnded,
+  routineEndInZone,
+  runBeforeEnd,
+} from "./routine-end.js";
 export { finishRoutineHandover } from "./routine-handover.js";
 export * from "./routine-watch.js";
 export { notifyMemberMessage } from "./run-notifications.js";

@@ -1,7 +1,10 @@
-import type { AdapterContext, MemoryStore } from "@rakazo/adapter-kit";
+import type { AdapterContext, MemorySnapshot, MemoryStore } from "@rakazo/adapter-kit";
 import type { MemoryPromptBudget, MemoryPromptDocumentUse } from "@rakazo/contracts";
-import { BOT_MEMORY_MAX_BYTES, MEMORY_INDEX_PATH } from "@rakazo/contracts";
+import { BOT_MEMORY_MAX_BYTES, MEMORY_ARCHIVE_PATH, MEMORY_INDEX_PATH } from "@rakazo/contracts";
 import { escapePromptData } from "@rakazo/core";
+import { getLogger } from "@rakazo/logging";
+import { splitEndedEntries } from "./memory-expiry.js";
+import { appendMemoryFact } from "./memory-tools.js";
 import { byteLength, truncateUtf8 } from "./utf8.js";
 
 /** How much durable memory a prompt carries before the rest is left out. */
@@ -116,14 +119,31 @@ function leaveOut(document: MemoryPromptDocument): MemoryPromptDocumentUse {
   };
 }
 
+type LoadMemoryOptions = number | { today?: string; maxBytes?: number };
+
+function resolveLoadOptions(options: LoadMemoryOptions | undefined): {
+  today?: string;
+  maxBytes: number;
+} {
+  if (typeof options === "number") return { maxBytes: options };
+  return { today: options?.today, maxBytes: options?.maxBytes ?? AGENT_MEMORY_MAX_BYTES };
+}
+
+/** Renders the bot's memory for a run, first moving entries whose end date has passed to the archive. */
 export async function loadAgentMemoryContext(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
-  maxBytes = AGENT_MEMORY_MAX_BYTES,
+  options?: LoadMemoryOptions,
 ): Promise<string | undefined> {
-  const documents = await readAgentMemory(memory, botId, context);
-  return buildAgentMemoryPrompt(documents, maxBytes).text;
+  const { today, maxBytes } = resolveLoadOptions(options);
+  const stored = await readStoredMemory(memory, botId, context);
+  if (today) {
+    await archiveEndedEntries(memory, botId, stored.bot, today, context).catch((error) => {
+      getLogger().warn("archive ended memory entries failed", error);
+    });
+  }
+  return buildAgentMemoryPrompt(promptDocuments(stored, today), maxBytes).text;
 }
 
 /**
@@ -135,9 +155,16 @@ export async function loadAgentMemoryContextWithTaint(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
-  maxBytes = AGENT_MEMORY_MAX_BYTES,
+  options?: LoadMemoryOptions,
 ): Promise<{ text?: string; tainted: boolean }> {
-  const documents = await readAgentMemory(memory, botId, context);
+  const { today, maxBytes } = resolveLoadOptions(options);
+  const stored = await readStoredMemory(memory, botId, context);
+  if (today) {
+    await archiveEndedEntries(memory, botId, stored.bot, today, context).catch((error) => {
+      getLogger().warn("archive ended memory entries failed", error);
+    });
+  }
+  const documents = promptDocuments(stored, today);
   const { text } = buildAgentMemoryPrompt(documents, maxBytes);
   return { ...(text === undefined ? {} : { text }), tainted: memoryContextTaintsRun(documents) };
 }
@@ -147,20 +174,82 @@ export function memoryContextTaintsRun(documents: readonly MemoryPromptDocument[
   return documents.some((document) => document.writtenAfterOutsideContent === true);
 }
 
-/** The bot's own memory plus the user's, in the shape the prompt builder reads. */
+/**
+ * The bot's own memory plus the user's, in the shape the prompt builder reads. The archive is
+ * never shown, and with `today` neither are entries that ended before it.
+ */
 export async function readAgentMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
+  today?: string,
 ): Promise<MemoryPromptDocument[]> {
-  const [botMemory, userMemory] = await Promise.all([
+  return promptDocuments(await readStoredMemory(memory, botId, context), today);
+}
+
+type StoredDocument = MemorySnapshot["documents"][number];
+type StoredMemory = { bot: StoredDocument[]; user: StoredDocument[] };
+
+async function readStoredMemory(
+  memory: MemoryStore,
+  botId: string,
+  context: AdapterContext,
+): Promise<StoredMemory> {
+  const [bot, user] = await Promise.all([
     memory.read({ scope: "bot", botId }, context),
     memory.read({ scope: "user" }, context),
   ]);
+  return { bot: bot.documents, user: user.documents };
+}
+
+function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocument[] {
   return [
-    ...botMemory.documents.map((document) => ({ ...document, scope: "bot" as const })),
-    ...userMemory.documents.map((document) => ({ ...document, scope: "user" as const })),
+    ...stored.bot
+      .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
+      .map((document) => ({
+        ...document,
+        scope: "bot" as const,
+        content: today ? splitEndedEntries(document.content, today).current : document.content,
+      })),
+    ...stored.user.map((document) => ({ ...document, scope: "user" as const })),
   ];
+}
+
+async function archiveEndedEntries(
+  memory: MemoryStore,
+  botId: string,
+  documents: StoredDocument[],
+  today: string,
+  context: AdapterContext,
+): Promise<void> {
+  const moves = documents
+    .filter((document) => document.path !== MEMORY_ARCHIVE_PATH)
+    .map((document) => ({ document, ...splitEndedEntries(document.content, today) }))
+    .filter((move) => move.ended.length);
+  if (!moves.length) return;
+  const archive = documents.find((document) => document.path === MEMORY_ARCHIVE_PATH);
+  await memory.commit(
+    {
+      scope: "bot",
+      botId,
+      path: MEMORY_ARCHIVE_PATH,
+      content: moves.flatMap((move) => move.ended).reduce(appendMemoryFact, archive?.content ?? ""),
+      expectedRevision: archive?.revision ?? 0,
+    },
+    context,
+  );
+  for (const { document, current } of moves) {
+    await memory.commit(
+      {
+        scope: "bot",
+        botId,
+        path: document.path,
+        content: current,
+        expectedRevision: document.revision,
+      },
+      context,
+    );
+  }
 }
 
 function memoryTimestamp(updatedAt: string | undefined): number {

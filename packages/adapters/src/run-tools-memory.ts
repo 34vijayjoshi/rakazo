@@ -8,6 +8,7 @@ import { readHistory, searchHistory } from "@rakazo/db";
 import { sharedMemorySaveError } from "./builtin-tools.js";
 import { redactConnectorPayload } from "./connector-safety.js";
 import { MAX_RECALLED_MEMORIES } from "./history-compaction.js";
+import { stampMemoryEntry, userMemoryDate } from "./memory-expiry.js";
 import { editMemory } from "./memory-tools.js";
 import type { RunContext } from "./run-context.js";
 import { isMemoryWriteTainted } from "./run-context.js";
@@ -97,7 +98,7 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
-    const { deps, runId, bot, thread, context } = ctx;
+    const { deps, runId, bot, thread, context, run } = ctx;
     const { args } = call;
     // One document per bot keeps the size cap meaningful.
     const path = MEMORY_INDEX_PATH;
@@ -110,11 +111,22 @@ export const memoryTools: ToolHandlers = {
     for (let attempt = 1; ; attempt += 1) {
       const snapshot = await deps.memory.read({ scope: "bot", botId: bot.id, path }, context);
       const existing = snapshot.documents[0];
-      const edit = editMemory(
-        existing?.content ?? "",
-        String(args.content ?? ""),
-        String(args.old_text ?? ""),
-      );
+      const rawContent = String(args.content ?? "");
+      const today = rawContent.trim()
+        ? await userMemoryDate(
+            deps.prisma,
+            run?.userId ?? context.userId ?? "",
+            deps.now?.() ?? new Date(),
+          )
+        : "";
+      const stamped = rawContent.trim()
+        ? stampMemoryEntry(
+            rawContent,
+            today,
+            typeof args.until === "string" ? args.until : undefined,
+          )
+        : rawContent;
+      const edit = editMemory(existing?.content ?? "", stamped, String(args.old_text ?? ""));
       if ("error" in edit) return call.finish(edit);
       const { content } = edit;
       if (content === (existing?.content ?? "")) return call.finish({ ok: true });

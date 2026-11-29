@@ -45,6 +45,7 @@ import {
   clearRoutineBackoff,
   modelAccountRefusal,
 } from "./routine-backoff.js";
+import { deleteEndedRoutine, deleteSpentRoutine } from "./routine-end.js";
 import type { RunContext, RunState } from "./run-context.js";
 import { isMemoryWriteTainted, persistTurnCheckpoint } from "./run-context.js";
 import { enqueueSteeringContinuation, renewRunLease, requeueComputerRun } from "./run-lifecycle.js";
@@ -1101,6 +1102,11 @@ export async function completeRun(ctx: RunContext) {
   ctx.stopHeartbeatAfterCompletion();
   if (run.trigger === "routine" && run.routineId) {
     await clearRoutineBackoff(deps, { routineId: run.routineId, userId: run.userId });
+    await deleteSpentRoutine(deps, {
+      spaceId: run.spaceId,
+      routineId: run.routineId,
+      userId: run.userId,
+    });
   }
   const { screenRelease } = ctx.state.computerUse;
   if (screenRelease) screenRelease.keepWarm = true;
@@ -1310,6 +1316,9 @@ export async function failRun(
     );
   }
   const retrying = !failed.continuationRunId && (await scheduleRoutineRetry(deps, run, error));
+  if (run.trigger === "routine" && !failed.continuationRunId && !retrying) {
+    await deleteEndedRoutine(deps, run);
+  }
   // Nobody asked for a check-in, so its failure is not news to the user.
   if (
     runSendsFinishNotification(run.trigger) &&

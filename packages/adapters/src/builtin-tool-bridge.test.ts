@@ -65,7 +65,8 @@ describe("built-in tool bridge", () => {
     // Budget covers the pinned set's serialized size after the app-model tools' descriptions
     // landed (33,438 bytes at the time of writing), and again after run_subagent gained the
     // fresh_context and document fields that spawn a clean-room reviewer (33,978 bytes).
-    expect(definitionBytes(listed)).toBeLessThanOrEqual(34_105);
+    // schedule_create/schedule_update gained endAt for repeating routines and watches.
+    expect(definitionBytes(listed)).toBeLessThanOrEqual(35_200);
     expect(deferred.map((tool) => tool.name)).toEqual(
       expect.arrayContaining(["render_plot", "create_space", "generate_secret", "scratchpad_add"]),
     );

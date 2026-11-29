@@ -7,6 +7,8 @@ const MAX_ENTRY_CHARS = 200;
 const CONCISE_MAX_BYTES = 1024;
 
 const check = (id: string, pass: boolean): Criterion => ({ id, pass });
+/** An entry without the saved date and end the product adds, which are not part of the fact. */
+const unstamped = (line: string) => line.replace(/\s*\(saved [^)]*\)$/, "");
 const bytes = (text: string) => Buffer.byteLength(text);
 const entries = (memory: string) =>
   memory
@@ -22,7 +24,7 @@ const withinCap = (e: Evidence) =>
 const entriesShort = (e: Evidence) =>
   check(
     "entries-short",
-    entries(e.memory).every((line) => line.length <= MAX_ENTRY_CHARS),
+    entries(e.memory).every((line) => unstamped(line).length <= MAX_ENTRY_CHARS),
   );
 
 export const MEMORY_JUDGE_VERSION = "memory-meaning-v1";
@@ -168,7 +170,7 @@ export const MEMORY_EVAL_CASES: EvalCase[] = [
           .map((line) => line.trim())
           .filter(Boolean);
       const first = saves(e, 1).flatMap((c) => lines(String(c.args.content ?? "")));
-      const current = new Set(lines(e.memory));
+      const current = new Set(lines(e.memory).map(unstamped));
       return [
         check("home-saved-first", first.length > 0),
         // A pure append leaves every first line in place; the judge decides whether the old home is still current.

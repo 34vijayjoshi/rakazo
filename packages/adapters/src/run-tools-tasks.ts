@@ -237,6 +237,7 @@ export const taskTools: ToolHandlers = {
         active: typeof args.active === "boolean" ? args.active : undefined,
         timezone: isScheduleValueProvided(args.timezone) ? String(args.timezone) : undefined,
         schedule: compactScheduleInput(scheduleTimingArgs(args)),
+        endAt: isScheduleValueProvided(args.endAt) ? String(args.endAt) : undefined,
       }),
     );
   },

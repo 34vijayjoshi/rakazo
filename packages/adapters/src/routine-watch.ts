@@ -30,6 +30,7 @@ import { resolveBotWorkspaceCwd, teamBotWorkspaceDirectory } from "./computer-su
 import { connectedContext, selectRunConnections } from "./connection-context.js";
 import { nativeShellCommandArgv, usesNativeShell } from "./native-shell.js";
 import { loadPurchaseRedactions } from "./purchase-service.js";
+import { endWatchPastItsEnd } from "./routine-end.js";
 
 /**
  * The checker behind a routine's "when something changes" trigger. It never
@@ -690,7 +691,11 @@ export type RoutineWatchTickDeps = RoutineWatchDeps & {
   jobs: JobPublisher;
 };
 
-type TickRoutine = RoutineWatchTarget & { name: string };
+type TickRoutine = RoutineWatchTarget & {
+  name: string;
+  threadId?: string | null;
+  endsAt?: Date | null;
+};
 
 export type RoutineWatchTick =
   | { run: false }
@@ -774,6 +779,7 @@ export async function tickRoutineWatch(
       note: `${ROUTINE_WATCH_NOTE_START}${describeRoutineWatch(watch)}).\nWhat changed since the last check:\n${outcome.state.detail ?? "(no detail)"}`,
     };
   }
+  if (await endWatchPastItsEnd(deps, routine, nextRunAt, scheduledAt)) return { run: false };
   const claimed = await deps.prisma.routine.updateMany({
     where: { id: routine.id, userId: routine.userId, active: true, nextRunAt: scheduledAt },
     data: { nextRunAt, watchState: outcome.state },
