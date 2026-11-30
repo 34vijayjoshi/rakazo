@@ -40,16 +40,20 @@ export async function sendWelcomeEmail(
   headers?: Headers,
 ): Promise<void> {
   try {
-    const user = await deps.prisma.user.findFirst({
-      where: { id: userId, createdAt: { gte: new Date(Date.now() - WELCOME_WINDOW_MS) } },
-      select: { email: true, name: true, locale: true },
+    const claimed = await runAsSystem("send welcome email", async () => {
+      const user = await deps.prisma.user.findFirst({
+        where: { id: userId, createdAt: { gte: new Date(Date.now() - WELCOME_WINDOW_MS) } },
+        select: { email: true, name: true, locale: true },
+      });
+      if (!user) return null;
+      const claim = await deps.prisma.emailSend.createMany({
+        data: { userId, kind: "welcome" },
+        skipDuplicates: true,
+      });
+      return claim.count > 0 ? user : null;
     });
-    if (!user) return;
-    const claim = await deps.prisma.emailSend.createMany({
-      data: { userId, kind: "welcome" },
-      skipDuplicates: true,
-    });
-    if (claim.count === 0) return;
+    if (!claimed) return;
+    const user = claimed;
     const message = await welcomeEmail(
       user,
       unsubscribeUrl(deps.origin, deps.secret, userId),

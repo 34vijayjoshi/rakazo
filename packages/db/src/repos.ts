@@ -184,6 +184,38 @@ export function createRepos(
   prisma: PrismaClient,
   capabilities: { phoneCallsEnabled?: boolean; phoneCallRingSeconds?: number } = {},
 ) {
+  /**
+   * Self-heals any bot whose primary thread was removed (for example by an earlier
+   * account.reset that deleted thread rows). Without a primary thread, spaces/list,
+   * bootstrap, bots/list, and bots/update throw IsolationError ("Bot is missing its thread").
+   */
+  async function ensurePrimaryThread<
+    T extends { id: string; spaceId: string; threads: Array<{ id: string }> },
+  >(bot: T, userId: string): Promise<T> {
+    if (bot.threads.length > 0) return bot;
+    try {
+      const created = await createSession(prisma, {
+        spaceId: bot.spaceId,
+        userId,
+        botId: bot.id,
+        kind: "direct",
+        origin: "web",
+        primary: true,
+      });
+      return {
+        ...bot,
+        threads: [{ ...created, reads: [] }],
+      } as T;
+    } catch {
+      const existing = await prisma.thread.findFirst({
+        where: { botId: bot.id, spaceId: bot.spaceId, isPrimary: true },
+        include: { reads: readStateFor(userId) },
+      });
+      if (!existing) return bot;
+      return { ...bot, threads: [existing] } as T;
+    }
+  }
+
   async function listBotSectionsForSpaces(
     spaceIds: string[],
   ): Promise<Array<BotSection & { spaceId: string }>> {
@@ -229,9 +261,10 @@ export function createRepos(
       },
       orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
     });
+    const healedRows = await Promise.all(rows.map((row) => ensurePrimaryThread(row, userId)));
     const bots = await withNewestThreadMessages(
       prisma,
-      await withLatestBotRuns(prisma, rows.map(withPrimaryThread)),
+      await withLatestBotRuns(prisma, healedRows.map(withPrimaryThread)),
       1,
     );
     return bots.map((bot) => {
@@ -387,22 +420,26 @@ export function createRepos(
         await withLatestBotRuns(
           prisma,
           (
-            await prisma.bot.findMany({
-              where: {
-                spaceId: actor.spaceId,
-                archivedAt: options.archived ? { not: null } : null,
-              },
-              include: {
-                threads: {
-                  where: { isPrimary: true },
-                  take: 1,
-                  include: { reads: readStateFor(actor.userId) },
-                },
-                runs: activeRunSelection,
-                computer: { select: { scope: true } },
-              },
-              orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
-            })
+            await Promise.all(
+              (
+                await prisma.bot.findMany({
+                  where: {
+                    spaceId: actor.spaceId,
+                    archivedAt: options.archived ? { not: null } : null,
+                  },
+                  include: {
+                    threads: {
+                      where: { isPrimary: true },
+                      take: 1,
+                      include: { reads: readStateFor(actor.userId) },
+                    },
+                    runs: activeRunSelection,
+                    computer: { select: { scope: true } },
+                  },
+                  orderBy: [{ pinned: "desc" }, { position: "asc" }, { createdAt: "asc" }],
+                })
+              ).map((row) => ensurePrimaryThread(row, actor.userId)),
+            )
           ).map(withPrimaryThread),
         ),
         SIDEBAR_PREVIEW_MESSAGE_WINDOW,
@@ -528,7 +565,8 @@ export function createRepos(
         include: { threads: { where: { isPrimary: true }, take: 1 }, computer: true },
       });
       if (!bot) throw new IsolationError();
-      return withPrimaryThread(bot);
+      const healed = await ensurePrimaryThread(bot, actor.userId);
+      return withPrimaryThread(healed);
     },
 
     async createBot(

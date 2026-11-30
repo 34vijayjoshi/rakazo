@@ -35,7 +35,7 @@ describe("AccountResetSettings", () => {
     resetMock.mockReset();
     resetMock.mockResolvedValue({
       reset: ["memory"],
-      counts: { memoryDocuments: 2, threads: 0, settingsReset: false },
+      counts: { memoryDocuments: 2, threads: 0, groups: 0, settingsReset: false },
     });
   });
 
@@ -43,7 +43,7 @@ describe("AccountResetSettings", () => {
     container.remove();
   });
 
-  it("supports choosing All, Memory only, Chats only, or All settings and requires confirmation", async () => {
+  it("supports multi-select granular scopes and Select all with confirmation", async () => {
     const onReset = vi.fn().mockResolvedValue(undefined);
     const root = createRoot(container);
 
@@ -61,27 +61,22 @@ describe("AccountResetSettings", () => {
       });
     };
 
-    // Select "All"
-    await clickTestId("account-reset-scope-all");
+    // Default has "memory" selected; also select "chats" (2 out of 6)
+    await clickTestId("account-reset-scope-chats");
     await clickTestId("account-reset-start");
     expect(container.querySelector('[data-testid="account-reset-confirm-bar"]')).not.toBeNull();
     await clickTestId("account-reset-confirm");
-    expect(resetMock).toHaveBeenCalledWith({ scopes: ["memory", "chats", "settings"] });
+    expect(resetMock).toHaveBeenCalledWith({ scopes: ["memory", "chats"] });
     expect(onReset).toHaveBeenCalledTimes(1);
 
-    // Select "Chats only"
+    // Select all
     resetMock.mockClear();
-    await clickTestId("account-reset-scope-chats");
+    await clickTestId("account-reset-scope-all");
     await clickTestId("account-reset-start");
     await clickTestId("account-reset-confirm");
-    expect(resetMock).toHaveBeenCalledWith({ scopes: ["chats"] });
-
-    // Select "All settings"
-    resetMock.mockClear();
-    await clickTestId("account-reset-scope-settings");
-    await clickTestId("account-reset-start");
-    await clickTestId("account-reset-confirm");
-    expect(resetMock).toHaveBeenCalledWith({ scopes: ["settings"] });
+    expect(resetMock).toHaveBeenCalledWith({
+      scopes: ["memory", "chats", "groups", "approvals", "consents", "preferences"],
+    });
 
     await act(async () => {
       root.unmount();
