@@ -123,7 +123,7 @@ export function accountRoutes(ctx: RouterContext) {
               const threadIds = spaceThreads.map((row) => row.id);
               if (threadIds.length > 0) {
                 await tx.message.deleteMany({ where: { threadId: { in: threadIds } } });
-                await tx.threadEvent.deleteMany({ where: { threadId: { in: threadIds } } });
+                await tx.event.deleteMany({ where: { threadId: { in: threadIds } } });
                 await tx.run.deleteMany({ where: { threadId: { in: threadIds } } });
               }
               const deletedNonPrimary = await tx.thread.deleteMany({
