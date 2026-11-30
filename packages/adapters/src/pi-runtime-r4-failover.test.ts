@@ -215,4 +215,36 @@ describe("PiAgentRuntime 402 billing_error / insufficient_credits failover (OPEN
       "anthropic/claude-3-5-haiku-latest",
     ]);
   });
+
+  it("automatically fails over when the primary provider returns 404 model_not_found", async () => {
+    const calledModels: string[] = [];
+    const LIVE_404_MODEL_NOT_FOUND =
+      'openai-compatible API error (404): {"message":"Model \\"gpt-6-astra\\" is not supported by any configured account in this group","type":"model_not_found"}';
+
+    providerState.stream.mockImplementation((model: Model<"openai-completions">) => {
+      calledModels.push(`${model.provider}/${model.id}`);
+      if (model.provider === "openrouter") {
+        return streamError(model, LIVE_404_MODEL_NOT_FOUND);
+      }
+      return streamReply(model, "Hello from fallback model.");
+    });
+
+    const runtime = new PiAgentRuntime();
+    const events: AgentRuntimeEvent[] = [];
+    for await (const event of runtime.run(
+      makeRequest([
+        {
+          provider: backupModel1.provider,
+          id: backupModel1.id,
+          connectionId: "cred-backup-1",
+        },
+      ]),
+    )) {
+      events.push(event);
+    }
+
+    expect(calledModels).toEqual(["openrouter/deepseek-v4.1-flash-free", "openai/gpt-4o-mini"]);
+    const done = events.find((e) => e.type === "done");
+    expect(done).toEqual({ type: "done", text: "Hello from fallback model." });
+  });
 });

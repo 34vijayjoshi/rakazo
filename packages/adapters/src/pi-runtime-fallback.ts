@@ -12,6 +12,7 @@ import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-s
 import type { AgentRunRequest, ConnectorTool } from "@rakazo/adapter-kit";
 import {
   isModelCredentialRejected,
+  isModelUnavailableOnProvider,
   isRetryableProviderUnavailable,
   isTransientModelError,
 } from "@rakazo/adapter-kit";
@@ -685,7 +686,8 @@ export function fallbackAwareModelStream(
               state.isProviderFailure(event.error) &&
               (requestLimitTooSmall ||
                 isRetryableProviderUnavailable(event.error) ||
-                isModelCredentialRejected(event.error))
+                isModelCredentialRejected(event.error) ||
+                isModelUnavailableOnProvider(event.error))
             ) {
               state.primaryFailure ??= sanitizeProviderError(
                 target.config.provider,

@@ -96,6 +96,24 @@ function isAccountExhaustion(text: string, statuses: ReadonlySet<number>): boole
  * The provider refused the connection's own credential: a bad key, or a sign-in that was
  * revoked or expired. Retrying that connection cannot help; another connection can.
  */
+/**
+ * The provider does not serve or support this specific model on the configured account
+ * (for example HTTP 404 `model_not_found` or "not supported by any configured account").
+ * Retrying the same model cannot help, but failing over to another connected model can.
+ */
+export function isModelUnavailableOnProvider(error: unknown): boolean {
+  const { text, statuses } = errorFacts(error);
+  if (statuses.has(401) || statuses.has(403)) return false;
+  if (
+    /\bmodel_not_found\b|model\s+[^\s"']{0,80}\s+(?:is not supported|does not exist|not found)|"[^"]{1,80}"\s+is not supported by any configured account|not supported by any configured account|model not found|unknown model/.test(
+      text,
+    )
+  ) {
+    return statuses.size === 0 || statuses.has(404) || statuses.has(400);
+  }
+  return false;
+}
+
 export function isModelCredentialRejected(error: unknown): boolean {
   const { text, statuses } = errorFacts(error);
   if (statuses.has(401)) return true;
