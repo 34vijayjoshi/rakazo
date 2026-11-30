@@ -166,11 +166,33 @@ export class CombinedWebProvider implements WebProvider {
     try {
       const result = await this.primary.fetch(request, context);
       this.primaryFailures = 0;
-      this.status = {
-        primary: fetchSourceStatus(result),
-        fallback: undefined,
-        primaryFailures: this.primaryFailures,
-      };
+      if (result.text.trim()) {
+        this.status = {
+          primary: "ok",
+          fallback: undefined,
+          primaryFailures: this.primaryFailures,
+        };
+        return { ...result, source: "primary" };
+      }
+      // Primary returned an empty body (e.g. stripped/JS-gated page): try keyless HTTP fallback.
+      try {
+        const fallbackResult = await this.fallback.fetch(request, context);
+        this.status = {
+          primary: "empty",
+          fallback: fetchSourceStatus(fallbackResult),
+          primaryFailures: this.primaryFailures,
+        };
+        if (fallbackResult.text.trim()) {
+          return { ...fallbackResult, source: "fallback" };
+        }
+      } catch {
+        this.status = {
+          primary: "empty",
+          fallback: "failed",
+          primaryFailures: this.primaryFailures,
+        };
+        return { ...result, source: "primary" };
+      }
       return { ...result, source: "primary" };
     } catch {
       this.primaryFailures += 1;
