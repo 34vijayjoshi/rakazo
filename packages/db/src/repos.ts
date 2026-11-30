@@ -192,7 +192,7 @@ export function createRepos(
   async function ensurePrimaryThread<
     T extends { id: string; spaceId: string; threads: Array<{ id: string }> },
   >(bot: T, userId: string): Promise<T> {
-    if (bot.threads.length > 0) return bot;
+    if (!Array.isArray(bot.threads) || bot.threads.length > 0) return bot;
     try {
       const created = await createSession(prisma, {
         spaceId: bot.spaceId,
@@ -207,7 +207,7 @@ export function createRepos(
         threads: [{ ...created, reads: [] }],
       } as T;
     } catch {
-      const existing = await prisma.thread.findFirst({
+      const existing = await prisma.thread?.findFirst?.({
         where: { botId: bot.id, spaceId: bot.spaceId, isPrimary: true },
         include: { reads: readStateFor(userId) },
       });
