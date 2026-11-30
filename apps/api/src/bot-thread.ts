@@ -1,6 +1,6 @@
 import type { Actor, MessageBlock } from "@rakazo/contracts";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { appendEventInTransaction, IsolationError } from "@rakazo/db";
+import { appendEventInTransaction, createSession, IsolationError } from "@rakazo/db";
 
 export type BotThreadDeps = {
   prisma: PrismaClient;
@@ -12,8 +12,19 @@ export async function requireBotThread(deps: BotThreadDeps, actor: Actor, botId:
     where: { id: botId, spaceId: actor.spaceId },
     include: { threads: { where: { isPrimary: true }, take: 1 } },
   });
-  if (!bot?.threads[0]) throw new IsolationError();
-  return { bot, thread: bot.threads[0] };
+  if (!bot) throw new IsolationError();
+  let thread = bot.threads[0];
+  if (!thread) {
+    thread = await createSession(deps.prisma, {
+      spaceId: actor.spaceId,
+      userId: actor.userId,
+      botId: bot.id,
+      kind: "direct",
+      origin: "web",
+      primary: true,
+    });
+  }
+  return { bot, thread };
 }
 
 export async function updateBlocks(

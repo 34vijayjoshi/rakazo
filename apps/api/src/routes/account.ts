@@ -102,6 +102,7 @@ export function accountRoutes(ctx: RouterContext) {
         const { spaceId, userId } = context.actor;
         let memoryDocuments = 0;
         let threads = 0;
+        let groups = 0;
         let settingsReset = false;
 
         await withTransactionRetry(() =>
@@ -113,19 +114,40 @@ export function accountRoutes(ctx: RouterContext) {
               memoryDocuments = deleted.count;
             }
             if (scopes.includes("chats")) {
-              const deletedThreads = await tx.thread.deleteMany({
+              // Clear messages, runs, and non-primary threads while KEEPING every bot's
+              // primary thread intact so bots never lose their thread (IsolationError).
+              const spaceThreads = await tx.thread.findMany({
                 where: { spaceId },
+                select: { id: true, isPrimary: true },
               });
-              await tx.chatGroup.deleteMany({
-                where: { spaceId },
+              const threadIds = spaceThreads.map((row) => row.id);
+              if (threadIds.length > 0) {
+                await tx.message.deleteMany({ where: { threadId: { in: threadIds } } });
+                await tx.threadEvent.deleteMany({ where: { threadId: { in: threadIds } } });
+                await tx.run.deleteMany({ where: { threadId: { in: threadIds } } });
+              }
+              const deletedNonPrimary = await tx.thread.deleteMany({
+                where: { spaceId, isPrimary: false },
               });
-              threads = deletedThreads.count;
+              threads = deletedNonPrimary.count + spaceThreads.filter((r) => r.isPrimary).length;
             }
-            if (scopes.includes("settings")) {
+            if (scopes.includes("groups")) {
+              const deletedGroups = await tx.chatGroup.deleteMany({
+                where: { spaceId },
+              });
+              groups = deletedGroups.count;
+            }
+            if (scopes.includes("approvals") || scopes.includes("settings")) {
               await tx.actionApprovalRule.deleteMany({ where: { spaceId } });
               await tx.actionAutoReviewPreference.deleteMany({ where: { spaceId } });
+              settingsReset = true;
+            }
+            if (scopes.includes("consents") || scopes.includes("settings")) {
               await tx.trustedLinkSite.deleteMany({ where: { userId } });
               await tx.aiDataConsent.deleteMany({ where: { userId, spaceId } });
+              settingsReset = true;
+            }
+            if (scopes.includes("preferences") || scopes.includes("settings")) {
               await tx.user.update({
                 where: { id: userId },
                 data: { timezone: null, botAvatarSet: "organic" },
@@ -139,12 +161,13 @@ export function accountRoutes(ctx: RouterContext) {
           scopes: scopes.join(","),
           memoryDocuments,
           threads,
+          groups,
           settingsReset,
         });
 
         return {
           reset: scopes,
-          counts: { memoryDocuments, threads, settingsReset },
+          counts: { memoryDocuments, threads, groups, settingsReset },
         };
       }),
     },

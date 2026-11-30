@@ -608,15 +608,38 @@ export const appContract = {
     reset: oc
       .input(
         z.object({
-          scopes: z.array(z.enum(["memory", "chats", "settings"])).min(1),
+          scopes: z
+            .array(
+              z.enum([
+                "memory",
+                "chats",
+                "groups",
+                "approvals",
+                "consents",
+                "preferences",
+                "settings",
+              ]),
+            )
+            .min(1),
         }),
       )
       .output(
         z.object({
-          reset: z.array(z.enum(["memory", "chats", "settings"])),
+          reset: z.array(
+            z.enum([
+              "memory",
+              "chats",
+              "groups",
+              "approvals",
+              "consents",
+              "preferences",
+              "settings",
+            ]),
+          ),
           counts: z.object({
             memoryDocuments: z.number().int().nonnegative(),
             threads: z.number().int().nonnegative(),
+            groups: z.number().int().nonnegative().optional(),
             settingsReset: z.boolean(),
           }),
         }),

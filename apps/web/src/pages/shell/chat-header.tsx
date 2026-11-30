@@ -58,7 +58,13 @@ export function ChatHeader({
         variant="floating"
         data-testid="bot-settings-trigger"
         aria-expanded={panelOpen}
-        onClick={onTogglePanel}
+        onClick={() => {
+          if (!active && !inGroup) {
+            onOpenNavigation();
+            return;
+          }
+          onTogglePanel();
+        }}
         className="app-no-drag h-auto min-w-0 gap-2 py-1 ps-1 pe-3.5"
       >
         {inGroup ? (
