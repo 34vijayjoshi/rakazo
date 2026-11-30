@@ -76,9 +76,11 @@ export async function webFetchFromTool(
 ) {
   const url = String(args.url ?? "").trim();
   if (!url) return { error: "url is required" };
-  const maxChars = clampMaxChars(args.maxChars);
-  const offset = clampOffset(args.offset);
+  let maxChars = 0;
+  let offset = 0;
   try {
+    maxChars = clampMaxChars(args.maxChars);
+    offset = clampOffset(args.offset);
     const request = {
       url,
       maxChars,
@@ -101,7 +103,7 @@ export async function webFetchFromTool(
     }
     return result;
   } catch (error) {
-    if (browserFallback) {
+    if (browserFallback && maxChars > 0) {
       const viaBrowser = await tryBrowserFetchFallback(
         browserFallback,
         url,
