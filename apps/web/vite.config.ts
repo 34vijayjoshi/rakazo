@@ -613,9 +613,9 @@ export default defineConfig(({ command, mode }) => {
         configurePreviewServer({ config, middlewares }) {
           const outDir = path.resolve(config.root, config.build.outDir);
           const assetsPrefix = `${config.base}${config.build.assetsDir}/`;
-          const gzipCache = new Map<
+          const compressedCache = new Map<
             string,
-            { body: Buffer; contentType: string; mtimeMs: number }
+            { body: Buffer; contentType: string; encoding: "br" | "gzip"; mtimeMs: number }
           >();
           const CONTENT_TYPES: Record<string, string> = {
             ".js": "text/javascript; charset=utf-8",
@@ -640,7 +640,12 @@ export default defineConfig(({ command, mode }) => {
             const ext = path.extname(pathname).toLowerCase();
             const contentType = CONTENT_TYPES[ext];
             const acceptEncoding = String(req.headers["accept-encoding"] ?? "");
-            if (!contentType || !acceptEncoding.includes("gzip")) {
+            const encoding: "br" | "gzip" | null = acceptEncoding.includes("br")
+              ? "br"
+              : acceptEncoding.includes("gzip")
+                ? "gzip"
+                : null;
+            if (!contentType || !encoding) {
               next();
               return;
             }
@@ -656,19 +661,26 @@ export default defineConfig(({ command, mode }) => {
                 next();
                 return;
               }
-              let entry = gzipCache.get(fullPath);
+              const cacheKey = `${encoding}:${fullPath}`;
+              let entry = compressedCache.get(cacheKey);
               if (!entry || entry.mtimeMs !== stat.mtimeMs) {
-                const compressed = gzipSync(readFileSync(fullPath), { level: 6 });
-                if (gzipCache.size >= 128) {
-                  const oldest = gzipCache.keys().next().value;
-                  if (oldest !== undefined) gzipCache.delete(oldest);
+                const raw = readFileSync(fullPath);
+                const compressed =
+                  encoding === "br"
+                    ? brotliCompressSync(raw, {
+                        params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 },
+                      })
+                    : gzipSync(raw, { level: 6 });
+                if (compressedCache.size >= 128) {
+                  const oldest = compressedCache.keys().next().value;
+                  if (oldest !== undefined) compressedCache.delete(oldest);
                 }
-                entry = { body: compressed, contentType, mtimeMs: stat.mtimeMs };
-                gzipCache.set(fullPath, entry);
+                entry = { body: compressed, contentType, encoding, mtimeMs: stat.mtimeMs };
+                compressedCache.set(cacheKey, entry);
               }
               res.statusCode = 200;
               res.setHeader("content-type", entry.contentType);
-              res.setHeader("content-encoding", "gzip");
+              res.setHeader("content-encoding", entry.encoding);
               res.setHeader("vary", "Accept-Encoding");
               res.setHeader("content-length", String(entry.body.byteLength));
               res.end(req.method === "HEAD" ? undefined : entry.body);
