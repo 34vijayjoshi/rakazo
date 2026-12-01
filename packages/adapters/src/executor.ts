@@ -2043,7 +2043,10 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
 
         try {
           if (checkpointLoadError) throw checkpointLoadError;
-          if (deps.prisma?.deploymentSettings?.findUnique && deps.secretStore) {
+          if (
+            typeof deps.prisma?.deploymentSettings?.findUnique === "function" &&
+            deps.secretStore
+          ) {
             const liveCreds = await loadServiceCredentials(deps.prisma, deps.secretStore).catch(
               () => ({}) as { maxToolCallsPerTurn?: number },
             );

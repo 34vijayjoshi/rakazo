@@ -102,6 +102,13 @@ export async function updateServiceCredentials(
     const value = input[key]?.trim();
     if (value) next[key] = value;
   }
+  if (input.monidEnabled !== undefined) {
+    next.monidEnabled = input.monidEnabled;
+  }
+  if (input.maxToolCallsPerTurn !== undefined) {
+    next.maxToolCallsPerTurn = input.maxToolCallsPerTurn;
+    process.env.MAX_TOOL_CALLS_PER_TURN = String(input.maxToolCallsPerTurn);
+  }
   if (input.decisionEngine) {
     next.decisionEngine = {
       ...decisionEngineOf(current),
