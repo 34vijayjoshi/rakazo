@@ -440,6 +440,20 @@ export function ServiceCredentialsSettings() {
               >
                 {fetchingApifyActors ? "Loading…" : "Load my actors"}
               </Button>
+              {apifyActors.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setApifyActorsDraft([]);
+                    setApifyFetchNote("Cleared loaded actors (click Save to persist).");
+                    setSaved(false);
+                  }}
+                >
+                  Clear list
+                </Button>
+              ) : null}
             </div>
             {apifyFetchNote ? (
               <p className="text-body-sm text-muted-foreground">{apifyFetchNote}</p>
