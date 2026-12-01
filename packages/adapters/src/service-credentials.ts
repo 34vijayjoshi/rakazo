@@ -1,6 +1,7 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ServiceCredentialKey, StoredServiceCredentials } from "@rakazo/contracts";
 import {
+  CodeModeSchema,
   DecisionEngineConfigSchema,
   parseTelegramOwnerUserIds,
   SERVICE_CREDENTIAL_KEYS,
@@ -26,6 +27,26 @@ export function parseServiceCredentials(plaintext: string): StoredServiceCredent
   for (const key of SERVICE_CREDENTIAL_KEYS) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) credentials[key] = value.trim();
+  }
+  if (typeof record.monidEnabled === "boolean") {
+    credentials.monidEnabled = record.monidEnabled;
+  }
+  if (
+    typeof record.maxToolCallsPerTurn === "number" &&
+    Number.isInteger(record.maxToolCallsPerTurn) &&
+    record.maxToolCallsPerTurn >= 0 &&
+    record.maxToolCallsPerTurn <= 100_000
+  ) {
+    credentials.maxToolCallsPerTurn = record.maxToolCallsPerTurn;
+  }
+  if (typeof record.autoFailoverEnabled === "boolean") {
+    credentials.autoFailoverEnabled = record.autoFailoverEnabled;
+  }
+  if (typeof record.codeMode === "string") {
+    const parsedCodeMode = CodeModeSchema.safeParse(record.codeMode);
+    if (parsedCodeMode.success) {
+      credentials.codeMode = parsedCodeMode.data;
+    }
   }
   if (
     record.decisionEngine &&

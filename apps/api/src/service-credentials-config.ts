@@ -60,6 +60,10 @@ async function statusOf(
     ...(credentials.maxToolCallsPerTurn !== undefined
       ? { maxToolCallsPerTurn: credentials.maxToolCallsPerTurn }
       : {}),
+    ...(credentials.autoFailoverEnabled !== undefined
+      ? { autoFailoverEnabled: credentials.autoFailoverEnabled }
+      : {}),
+    ...(credentials.codeMode !== undefined ? { codeMode: credentials.codeMode } : {}),
     ...(credentials.decisionEngine ? { decisionEngine: decisionEngineOf(credentials) } : {}),
   };
 }
@@ -108,6 +112,12 @@ export async function updateServiceCredentials(
   if (input.maxToolCallsPerTurn !== undefined) {
     next.maxToolCallsPerTurn = input.maxToolCallsPerTurn;
     process.env.MAX_TOOL_CALLS_PER_TURN = String(input.maxToolCallsPerTurn);
+  }
+  if (input.autoFailoverEnabled !== undefined) {
+    next.autoFailoverEnabled = input.autoFailoverEnabled;
+  }
+  if (input.codeMode !== undefined) {
+    next.codeMode = input.codeMode;
   }
   if (input.decisionEngine) {
     next.decisionEngine = {
@@ -256,4 +266,22 @@ export async function fetchDecisionModels(
     baseUrl: input.baseUrl?.trim() || savedBaseUrl,
     apiKey: input.apiKey?.trim() || savedKey,
   });
+}
+
+export async function getModelAutoFailover(
+  deps: Pick<ServiceCredentialsConfigDeps, "prisma" | "secrets">,
+): Promise<boolean> {
+  const current = await loadServiceCredentials(deps.prisma, deps.secrets);
+  return current.autoFailoverEnabled !== false;
+}
+
+export async function setModelAutoFailover(
+  deps: Pick<ServiceCredentialsConfigDeps, "prisma" | "secrets">,
+  actor: Actor,
+  enabled: boolean,
+): Promise<boolean> {
+  const current = await loadServiceCredentials(deps.prisma, deps.secrets);
+  const next: StoredServiceCredentials = { ...current, autoFailoverEnabled: enabled };
+  await storeServiceCredentials(deps as ServiceCredentialsConfigDeps, actor, next);
+  return enabled;
 }

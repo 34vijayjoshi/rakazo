@@ -731,6 +731,11 @@ export const appContract = {
     credentials: oc.output(z.array(ModelCredentialSchema)),
     backups: oc.output(z.array(ModelBackupChoiceSchema)),
     setBackups: oc.input(ModelBackupListSchema).output(z.object({ ok: z.literal(true) })),
+    /** Whether automatic failover to backup/connected models is enabled when a model fails. */
+    autoFailover: oc.output(z.object({ enabled: z.boolean() })),
+    setAutoFailover: oc
+      .input(z.object({ enabled: z.boolean() }))
+      .output(z.object({ enabled: z.boolean() })),
     connect: oc.input(ModelConnectInputSchema).output(ModelCredentialSchema),
     /** Add one API key to a connection's pool; runs rotate across the pool. */
     addCredentialKey: oc
