@@ -331,6 +331,9 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   runtimeEnv.naceApiKey = serviceCredentials.naceApiKey;
   runtimeEnv.typesafeApiKey = serviceCredentials.typesafeApiKey;
   runtimeEnv.decisionEngine = serviceCredentials.decisionEngine;
+  if (serviceCredentials.maxToolCallsPerTurn !== undefined) {
+    process.env.MAX_TOOL_CALLS_PER_TURN = String(serviceCredentials.maxToolCallsPerTurn);
+  }
   installSecurityEventStore(prisma);
   installAuditEventStore(prisma);
   installToolEventStore(prisma);

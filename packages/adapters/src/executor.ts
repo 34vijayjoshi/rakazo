@@ -214,6 +214,7 @@ import {
 } from "./run-turn-images.js";
 import { loadAgentScratchpadContext } from "./scratchpad-context.js";
 import { inferScript } from "./scripted-runtime.js";
+import { loadServiceCredentials } from "./service-credentials.js";
 import { loadSharedSpaceNote } from "./shared-space-note.js";
 import { builtinAgentSkillRecords, listAgentSkillRecords } from "./skill-tools.js";
 import {
@@ -2042,6 +2043,17 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
 
         try {
           if (checkpointLoadError) throw checkpointLoadError;
+          if (
+            typeof deps.prisma?.deploymentSettings?.findUnique === "function" &&
+            deps.secretStore
+          ) {
+            const liveCreds = await loadServiceCredentials(deps.prisma, deps.secretStore).catch(
+              () => ({}) as { maxToolCallsPerTurn?: number },
+            );
+            if (liveCreds.maxToolCallsPerTurn !== undefined) {
+              process.env.MAX_TOOL_CALLS_PER_TURN = String(liveCreds.maxToolCallsPerTurn);
+            }
+          }
           const runtimeEvents = deps.runtime.run(
             trackRunPromptVersion(deps.prisma, runId, {
               botId: bot.id,
