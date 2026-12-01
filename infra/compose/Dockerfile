@@ -43,7 +43,7 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 # leave the copied tree unreadable to USER node at runtime.
 COPY --chmod=755 . .
 RUN pnpm --filter @rakazo/db generate
-RUN pnpm --filter @rakazo/api --filter @rakazo/worker build
+RUN pnpm --filter @rakazo/api --filter @rakazo/worker --filter @rakazo/vault --filter @rakazo/sandbox-supervisor build
 RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build
 # The runtime keeps production dependencies only; build and test tooling stays in this stage.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
@@ -52,7 +52,9 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   --store-dir=/pnpm/store --cpu=current --os=current \
   --filter="@rakazo/api..." --filter="@rakazo/worker..." \
   --filter="@rakazo/web..." --filter="@rakazo/sandbox-supervisor..." --filter="@rakazo/vault..."
-RUN rm -rf apps/desktop apps/mobile apps/www docs examples
+RUN rm -rf apps/desktop apps/mobile apps/www docs examples apps/web/e2e packages/testkit \
+  && rm -f apps/web/dist/assets/*.map \
+  && find apps packages infra -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' \) -delete
 
 FROM node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
 COPY infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
@@ -70,6 +72,7 @@ RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-tem
 RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
 ARG GIT_SHA
 ENV NODE_ENV=production
+ENV MALLOC_ARENA_MAX=2
 ENV GIT_SHA=$GIT_SHA
 EXPOSE 3100 5173 7091 7092
 USER node
