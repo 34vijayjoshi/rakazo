@@ -2,8 +2,8 @@ import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import {
   DEPLOYMENT_SERVICE_CREDENTIALS_RECORD,
+  fetchApifyActorsFromSource,
   fetchDecisionProviderModels,
-  fetchMyApifyActors,
   loadServiceCredentials,
   loadTelegramOwnerUserIds,
 } from "@rakazo/adapters";
@@ -314,14 +314,20 @@ export async function fetchApifyActors(
     });
   }
   try {
-    const actors = await fetchMyApifyActors(token);
+    const { actors, target } = await fetchApifyActorsFromSource(token, input.source);
+    const label =
+      target.kind === "user"
+        ? `@${target.username}`
+        : target.kind === "actor"
+          ? target.actorId.replace("~", "/")
+          : "your Apify account";
     return {
       actors,
       source: "live",
       note:
         actors.length > 0
-          ? `Loaded ${actors.length} actor${actors.length === 1 ? "" : "s"} from your Apify account.`
-          : "Connected to Apify, but no personal actors were found in this account yet.",
+          ? `Loaded ${actors.length} actor${actors.length === 1 ? "" : "s"} from ${label}.`
+          : `No actors found for ${label}.`,
     };
   } catch (error) {
     throw new ORPCError("BAD_GATEWAY", {

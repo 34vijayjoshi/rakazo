@@ -54,6 +54,7 @@ export function ServiceCredentialsSettings() {
   const [codeModeDraft, setCodeModeDraft] = useState<CodeMode | null>(null);
   const [autoStopBrowserDraft, setAutoStopBrowserDraft] = useState<boolean | null>(null);
   const [apifyActorsDraft, setApifyActorsDraft] = useState<ApifyActorSummary[] | null>(null);
+  const [apifySourceInput, setApifySourceInput] = useState("");
   const [apifyFetchNote, setApifyFetchNote] = useState<string | null>(null);
   const [fetchingApifyActors, setFetchingApifyActors] = useState(false);
   const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
@@ -173,19 +174,31 @@ export function ServiceCredentialsSettings() {
     }
   }
 
-  async function loadMyApifyActors() {
+  async function loadApifyActors(source?: string) {
     if (fetchingApifyActors) return;
     setFetchingApifyActors(true);
     setError(null);
     setApifyFetchNote(null);
     try {
+      const trimmedSource = source?.trim() || undefined;
       const result = await rpc.serviceCredentials.fetchApifyActors({
         apiKey: draft.apifyApiKey?.trim() || undefined,
+        ...(trimmedSource ? { source: trimmedSource } : {}),
       });
-      setApifyActorsDraft(result.actors);
-      setApifyFetchNote(
-        result.note ?? `Loaded ${result.actors.length} actors from your Apify account.`,
-      );
+      if (!trimmedSource) {
+        // Refreshing own actors: keep any third-party actors already added via URL, replace own list cleanly.
+        const merged = new Map<string, ApifyActorSummary>();
+        for (const incoming of result.actors) merged.set(incoming.id, incoming);
+        setApifyActorsDraft([...merged.values()]);
+      } else {
+        // Adding from URL/username: merge with existing saved actors (deduped by id).
+        const merged = new Map<string, ApifyActorSummary>();
+        for (const existing of apifyActors) merged.set(existing.id, existing);
+        for (const incoming of result.actors) merged.set(incoming.id, incoming);
+        setApifyActorsDraft([...merged.values()]);
+        setApifySourceInput("");
+      }
+      setApifyFetchNote(result.note ?? `Loaded ${result.actors.length} actors.`);
       setSaved(false);
     } catch (caught: unknown) {
       setError(errorText(caught, t`Could not load Apify actors`));
@@ -436,25 +449,74 @@ export function ServiceCredentialsSettings() {
                 disabled={
                   fetchingApifyActors || (!status.apifyApiKey && !draft.apifyApiKey?.trim())
                 }
-                onClick={() => void loadMyApifyActors()}
+                onClick={() => void loadApifyActors()}
               >
                 {fetchingApifyActors ? "Loading…" : "Load my actors"}
+              </Button>
+              {apifyActors.length > 0 ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => {
+                    setApifyActorsDraft([]);
+                    setApifyFetchNote("Cleared loaded actors (click Save to persist).");
+                    setSaved(false);
+                  }}
+                >
+                  Clear list
+                </Button>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                type="text"
+                value={apifySourceInput}
+                onChange={(event) => setApifySourceInput(event.target.value)}
+                placeholder="Paste any Apify user or actor URL (e.g. https://apify.com/apify or https://apify.com/apify/rag-web-browser)"
+                className="flex-1 min-w-[220px]"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  fetchingApifyActors ||
+                  !apifySourceInput.trim() ||
+                  (!status.apifyApiKey && !draft.apifyApiKey?.trim())
+                }
+                onClick={() => void loadApifyActors(apifySourceInput)}
+              >
+                {fetchingApifyActors ? "Loading…" : "Load from URL"}
               </Button>
             </div>
             {apifyFetchNote ? (
               <p className="text-body-sm text-muted-foreground">{apifyFetchNote}</p>
             ) : null}
             {apifyActors.length > 0 ? (
-              <div className="max-h-40 overflow-y-auto rounded border border-border/60 bg-background/60 p-2 grid gap-1">
+              <div className="max-h-44 overflow-y-auto rounded border border-border/60 bg-background/60 p-2 grid gap-1">
                 {apifyActors.map((actor) => (
                   <div
                     key={actor.id}
-                    className="text-body-sm flex items-baseline justify-between gap-2"
+                    className="text-body-sm flex items-center justify-between gap-2"
                   >
                     <span className="font-medium truncate">{actor.title || actor.fullName}</span>
-                    <span className="text-body-sm text-muted-foreground shrink-0 font-mono">
-                      {actor.fullName}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-body-sm text-muted-foreground font-mono">
+                        {actor.fullName}
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          setApifyActorsDraft(apifyActors.filter((a) => a.id !== actor.id));
+                          setSaved(false);
+                        }}
+                      >
+                        Remove
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>

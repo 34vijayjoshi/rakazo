@@ -4,8 +4,10 @@ import {
   APIFY_LIST_ACTORS_TOOL_NAME,
   APIFY_RUN_ACTOR_TOOL_NAME,
   buildApifyTools,
+  fetchApifyActorsFromSource,
   fetchMyApifyActors,
   normalizeApifyActorId,
+  parseApifyTarget,
   runApifyTool,
 } from "./apify-tools.js";
 
@@ -16,21 +18,53 @@ describe("apify-tools", () => {
     expect(normalizeApifyActorId("abc123")).toBe("abc123");
   });
 
-  it("fetches user's own actors via /v2/acts?my=true", async () => {
+  it("parses Apify profile URLs, actor URLs, console URLs, and usernames", () => {
+    expect(parseApifyTarget("")).toEqual({ kind: "mine" });
+    expect(parseApifyTarget("https://apify.com/apify")).toEqual({
+      kind: "user",
+      username: "apify",
+    });
+    expect(parseApifyTarget("@clockworks")).toEqual({ kind: "user", username: "clockworks" });
+    expect(parseApifyTarget("https://apify.com/apify/rag-web-browser")).toEqual({
+      kind: "actor",
+      actorId: "apify~rag-web-browser",
+    });
+    expect(parseApifyTarget("https://console.apify.com/actors/3ox4R101TgZz67sLr")).toEqual({
+      kind: "actor",
+      actorId: "3ox4R101TgZz67sLr",
+    });
+  });
+
+  it("fetches only user-owned actors via /v2/users/me + /v2/acts?my=true (excluding third-party ran actors)", async () => {
     const calls: string[] = [];
     const actors = await fetchMyApifyActors("apify_api_test", {
       fetchFn: (async (input: RequestInfo | URL) => {
-        calls.push(String(input));
+        const url = String(input);
+        calls.push(url);
+        if (url.endsWith("/v2/users/me")) {
+          return new Response(JSON.stringify({ data: { id: "user-gogi", username: "gogibeta" } }), {
+            status: 200,
+          });
+        }
         return new Response(
           JSON.stringify({
             data: {
               items: [
                 {
                   id: "act1",
+                  userId: "user-gogi",
                   name: "x-search",
                   username: "gogibeta",
                   title: "X Search Scraper",
                   description: "Searches X posts",
+                },
+                {
+                  id: "act-3p",
+                  userId: "user-apify",
+                  name: "instagram-scraper",
+                  username: "apify",
+                  title: "Instagram Scraper",
+                  description: "Third-party actor run earlier",
                 },
               ],
             },
@@ -39,7 +73,8 @@ describe("apify-tools", () => {
         );
       }) as typeof fetch,
     });
-    expect(calls[0]).toContain("/v2/acts?my=true&limit=100");
+    expect(calls.some((u) => u.includes("/v2/users/me"))).toBe(true);
+    expect(calls.some((u) => u.includes("/v2/acts?my=true&limit=100"))).toBe(true);
     expect(actors).toEqual([
       {
         id: "act1",
@@ -50,6 +85,32 @@ describe("apify-tools", () => {
         description: "Searches X posts",
       },
     ]);
+  });
+
+  it("fetches another user's public actors from a profile URL", async () => {
+    let url = "";
+    const res = await fetchApifyActorsFromSource("apify_token", "https://apify.com/compass", {
+      fetchFn: (async (input: RequestInfo | URL) => {
+        url = String(input);
+        return new Response(
+          JSON.stringify({
+            data: {
+              items: [
+                {
+                  id: "a9",
+                  name: "crawler-google-places",
+                  username: "compass",
+                  title: "Google Maps Scraper",
+                },
+              ],
+            },
+          }),
+          { status: 200 },
+        );
+      }) as typeof fetch,
+    });
+    expect(url).toContain("/v2/store?username=compass");
+    expect(res.actors[0]?.fullName).toBe("compass/crawler-google-places");
   });
 
   it("runs an actor synchronously and returns structured items", async () => {
