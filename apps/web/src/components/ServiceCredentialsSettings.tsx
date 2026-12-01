@@ -45,6 +45,7 @@ export function ServiceCredentialsSettings() {
   // Null while untouched: the field then shows the saved IDs, which are not secret.
   const [ownerIdsDraft, setOwnerIdsDraft] = useState<string | null>(null);
   const [engineDraft, setEngineDraft] = useState<DecisionEngineConfig | null>(null);
+  const [monidEnabledDraft, setMonidEnabledDraft] = useState<boolean | null>(null);
   const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
   const [fetchedDrexModels, setFetchedDrexModels] = useState<FetchedModel[]>([]);
   const [jevFetchNote, setJevFetchNote] = useState<string | null>(null);
@@ -85,6 +86,9 @@ export function ServiceCredentialsSettings() {
     ...status.decisionEngine,
   };
   const engine: DecisionEngineConfig = engineDraft ?? savedEngine;
+  const savedMonidEnabled = status.monidEnabled ?? true;
+  const monidEnabled = monidEnabledDraft ?? savedMonidEnabled;
+  const monidEnabledChanged = monidEnabled !== savedMonidEnabled;
   const showJev = engine.mode === "jev" || engine.mode === "jev_drex";
   const showDrex = engine.mode === "drex" || engine.mode === "jev_drex";
 
@@ -150,6 +154,7 @@ export function ServiceCredentialsSettings() {
     }
     const values: ServiceCredentialsUpdate = {
       telegramOwnerUserIds: ownerIdsText,
+      ...(monidEnabledChanged ? { monidEnabled } : {}),
       ...(engineChanged ? { decisionEngine: engine } : {}),
     };
     for (const field of fields) {
@@ -163,6 +168,7 @@ export function ServiceCredentialsSettings() {
       setDraft({});
       setOwnerIdsDraft(null);
       setEngineDraft(null);
+      setMonidEnabledDraft(null);
       setSaved(true);
     } catch (caught) {
       setError(errorText(caught, t`Could not save service keys`));
@@ -202,6 +208,44 @@ export function ServiceCredentialsSettings() {
       >
         {/* Edits made while a save is in flight would be replaced by what it saved. */}
         <fieldset className="contents" disabled={pending}>
+          {/* Monid Web Search & Fetch On/Off toggle */}
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-body font-medium">Monid Web Search &amp; Fetch (TinyFish)</p>
+              <p className="text-body-sm text-muted-foreground">
+                {monidEnabled
+                  ? status.tinyfishApiKey
+                    ? "Enabled — using Monid /free/search and /free/fetch with automatic HTTP + browser fallback."
+                    : "Enabled — save a Monid API key below to route search and fetch through Monid."
+                  : "Off — Monid is paused (your saved key is kept); using DuckDuckGo + direct HTTP + browser fallback."}
+              </p>
+            </div>
+            <div className="flex gap-2" role="radiogroup" aria-label="Monid web search and fetch">
+              <Button
+                type="button"
+                size="sm"
+                variant={monidEnabled ? "default" : "outline"}
+                onClick={() => {
+                  setMonidEnabledDraft(true);
+                  setSaved(false);
+                }}
+              >
+                On
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={!monidEnabled ? "default" : "outline"}
+                onClick={() => {
+                  setMonidEnabledDraft(false);
+                  setSaved(false);
+                }}
+              >
+                Off
+              </Button>
+            </div>
+          </div>
+
           {/* Optional JEV / DREX Decision Engine selector (default Off) */}
           <div className="rounded-lg border border-border/80 bg-muted/30 p-3 grid gap-3">
             <div>

@@ -37,6 +37,10 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "./computer-tools.js";
+import {
+  evaluateLoopProgressWithDecision,
+  screenUntrustedContentWithDecision,
+} from "./decision-agent-boosts.js";
 import { selectBrowserActionWithDecision } from "./decision-browser.js";
 import {
   desktopGuardApplies,
@@ -377,18 +381,50 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
           ).catch(() => null);
           if (suggestion) record.decisionSuggestion = suggestion;
         }
-        if (rawSnapshot.length > 8_000) {
-          const pruned = await pruneToolOutputAtAdmission(rawSnapshot, {
+        const screen = await screenUntrustedContentWithDecision(
+          ctx.providers.decisions.provider,
+          ctx.providers.decisions.model,
+          rawSnapshot,
+          typeof record.url === "string" ? record.url : undefined,
+          context,
+        ).catch(() => ({
+          flagged: false,
+          level: "safe" as const,
+          confidence: 0,
+          banner: undefined,
+        }));
+        let nextSnapshot =
+          screen.flagged && screen.banner ? `${screen.banner}${rawSnapshot}` : rawSnapshot;
+        if (screen.flagged) record.injectionFlagged = true;
+        if (ctx.state.screen.unchangedVisualStreak.count >= 2) {
+          const loopCheck = await evaluateLoopProgressWithDecision(
+            ctx.providers.decisions.provider,
+            ctx.providers.decisions.model,
+            {
+              goal,
+              unchangedStreak: ctx.state.screen.unchangedVisualStreak.count,
+              url: typeof record.url === "string" ? record.url : undefined,
+              snapshotSnippet: rawSnapshot,
+            },
+            context,
+          ).catch(() => null);
+          if (loopCheck?.hint) record.loopGuardHint = loopCheck.hint;
+        }
+        if (nextSnapshot.length > 8_000) {
+          const pruned = await pruneToolOutputAtAdmission(nextSnapshot, {
             goal,
             decision: ctx.providers.decisions.provider,
             model: ctx.providers.decisions.model,
             context,
-          }).catch(() => ({ text: rawSnapshot, pruned: false }));
+          }).catch(() => ({ text: nextSnapshot, pruned: false }));
           if (pruned.pruned) {
-            if (typeof record.snapshot === "string") record.snapshot = pruned.text;
-            else if (typeof record.text === "string") record.text = pruned.text;
+            nextSnapshot = pruned.text;
             record.admissionPruned = true;
           }
+        }
+        if (nextSnapshot !== rawSnapshot) {
+          if (typeof record.snapshot === "string") record.snapshot = nextSnapshot;
+          else if (typeof record.text === "string") record.text = nextSnapshot;
         }
       }
     }
@@ -583,6 +619,21 @@ export const computerTools: ToolHandlers = {
         exitCode: redacted.code,
         output: commandOutput(redacted, false).slice(-COMPUTER_COMMAND_OUTPUT_MAX_CHARS),
       });
+      if (
+        ctx.providers.decisions &&
+        typeof redacted.stdout === "string" &&
+        redacted.stdout.length > 8_000
+      ) {
+        const pruned = await pruneToolOutputAtAdmission(redacted.stdout, {
+          goal: `Keep key output and errors for command: ${command.slice(0, 200)}`,
+          decision: ctx.providers.decisions.provider,
+          model: ctx.providers.decisions.model,
+          context,
+        }).catch(() => ({ text: redacted.stdout, pruned: false }));
+        if (pruned.pruned) {
+          return call.finish({ ...redacted, stdout: pruned.text, admissionPruned: true });
+        }
+      }
       return call.finish(redacted);
     } catch (error) {
       await appendComputerCommand(ctx, {

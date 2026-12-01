@@ -56,6 +56,7 @@ async function statusOf(
     ...keyStatusOf(credentials),
     telegramOwnerUserIds: await loadTelegramOwnerUserIds(deps.prisma),
     signupsEnabled: await loadSignupsEnabled(deps),
+    ...(credentials.monidEnabled !== undefined ? { monidEnabled: credentials.monidEnabled } : {}),
     ...(credentials.decisionEngine ? { decisionEngine: decisionEngineOf(credentials) } : {}),
   };
 }

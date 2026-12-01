@@ -152,7 +152,8 @@ async function main() {
     runSecretWriter: createRunSecretWriter(secrets),
   });
   const env = runRuntimeEnvFromProcess(process.env);
-  env.tinyfishApiKey = serviceCredentials.tinyfishApiKey;
+  env.tinyfishApiKey =
+    serviceCredentials.monidEnabled === false ? undefined : serviceCredentials.tinyfishApiKey;
   env.naceApiKey = serviceCredentials.naceApiKey;
   env.typesafeApiKey = serviceCredentials.typesafeApiKey;
   env.decisionEngine = serviceCredentials.decisionEngine;

@@ -7,6 +7,10 @@ import { executeCloudAgentTool } from "./cloud-agent-service.js";
 import { collectLogIds } from "./composio-connector.js";
 import { connectApp } from "./connect-app.js";
 import { redactConnectorPayload, sanitizeConnectorError } from "./connector-safety.js";
+import {
+  rerankSearchResultsWithDecision,
+  screenUntrustedContentWithDecision,
+} from "./decision-agent-boosts.js";
 import { decisionFromTool } from "./decision-tools.js";
 import { mcpAppViewArguments, mcpAppViewResult } from "./mcp-app.js";
 import { addMcpServerFromTool } from "./mcp-server-tool.js";
@@ -161,6 +165,23 @@ export const integrationTools: ToolHandlers = {
       const url = normalizedHttpUrl(hit.url);
       if (url) ctx.trust.searchResultUrls.add(url);
     }
+    if (
+      ctx.providers.decisions &&
+      "results" in found &&
+      Array.isArray(found.results) &&
+      found.results.length >= 4
+    ) {
+      const ranked = await rerankSearchResultsWithDecision(
+        ctx.providers.decisions.provider,
+        ctx.providers.decisions.model,
+        String(call.args.query ?? ""),
+        found.results,
+        context,
+      );
+      if (ranked.reranked) {
+        return call.finish({ ...found, results: ranked.results, decisionReranked: true });
+      }
+    }
     return call.finish(found);
   },
   async web_fetch(ctx, call) {
@@ -188,17 +209,41 @@ export const integrationTools: ToolHandlers = {
       fetched &&
       typeof fetched === "object" &&
       "text" in fetched &&
-      typeof fetched.text === "string" &&
-      fetched.text.length > 8_000
+      typeof fetched.text === "string"
     ) {
-      const pruned = await pruneToolOutputAtAdmission(fetched.text, {
-        goal: String(call.args.query ?? call.args.url ?? "extract key page content"),
-        decision: ctx.providers.decisions.provider,
-        model: ctx.providers.decisions.model,
-        context: ctx.context,
-      });
-      if (pruned.pruned) {
-        return call.finish({ ...fetched, text: pruned.text, admissionPruned: true });
+      let text = fetched.text;
+      let admissionPruned = false;
+      let injectionFlagged = false;
+      const screen = await screenUntrustedContentWithDecision(
+        ctx.providers.decisions.provider,
+        ctx.providers.decisions.model,
+        text,
+        typeof call.args.url === "string" ? call.args.url : undefined,
+        ctx.context,
+      );
+      if (screen.flagged && screen.banner) {
+        text = `${screen.banner}${text}`;
+        injectionFlagged = true;
+      }
+      if (text.length > 8_000) {
+        const pruned = await pruneToolOutputAtAdmission(text, {
+          goal: String(call.args.query ?? call.args.url ?? "extract key page content"),
+          decision: ctx.providers.decisions.provider,
+          model: ctx.providers.decisions.model,
+          context: ctx.context,
+        });
+        if (pruned.pruned) {
+          text = pruned.text;
+          admissionPruned = true;
+        }
+      }
+      if (admissionPruned || injectionFlagged) {
+        return call.finish({
+          ...fetched,
+          text,
+          ...(admissionPruned ? { admissionPruned: true } : {}),
+          ...(injectionFlagged ? { injectionFlagged: true } : {}),
+        });
       }
     }
     return call.finish(fetched);
