@@ -308,7 +308,7 @@ vi.mock("@earendil-works/pi-agent-core", () => ({
       if (fakeAgentState.mode === "parent-limit") {
         const shell = this.tools.find((tool) => tool.name === "shell");
         if (!shell) throw new Error("shell was not exposed");
-        for (let index = 0; index < 100; index += 1) {
+        for (let index = 0; index < 300; index += 1) {
           const args = { command: `echo ${index}` };
           this.emit({
             type: "tool_execution_start",

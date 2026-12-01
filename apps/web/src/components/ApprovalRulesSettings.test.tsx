@@ -135,7 +135,7 @@ const group = (effect: string) => `[data-testid="approval-rules-${effect}"]`;
 const pickerItems = (container: HTMLElement) =>
   [...container.querySelectorAll("[data-picker-item]")].map((item) => item.textContent);
 
-it("sets the mode, says what it does, and lists Auto only when an approval model is there", async () => {
+it("sets the mode, says what it does, and shows all three options (Never ask, Only for risky, Ask)", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   rpcMock.approvalRules.list.mockResolvedValue([]);
   rpcMock.autoReview.get.mockResolvedValue({ ...settings, checkerAvailable: false });
@@ -148,7 +148,7 @@ it("sets the mode, says what it does, and lists Auto only when an approval model
     expect(container.textContent).toContain(
       "Asks before sending, spending or changing anything in your apps.",
     );
-    expect(button(container, "Auto")).toBeUndefined();
+    expect(button(container, "Only for risky")).toBeDefined();
     await act(async () => button(container, "Never ask")?.click());
     expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "account", mode: "never" });
     await vi.waitFor(() =>
@@ -364,7 +364,7 @@ it("reads and writes a Space's own approvals apart from the account's", async ()
     await show("space");
     await vi.waitFor(() => expect(button(container, "Remove Send email")).toBeDefined());
     expect(rpcMock.autoReview.get).toHaveBeenCalledWith({ scope: "space" }, expect.anything());
-    await act(async () => button(container, "Auto")?.click());
+    await act(async () => button(container, "Only for risky")?.click());
     expect(rpcMock.autoReview.set).toHaveBeenLastCalledWith({ scope: "space", mode: "auto" });
     await act(async () => button(container, "Remove Send email")?.click());
     expect(rpcMock.approvalRules.remove).toHaveBeenLastCalledWith({
