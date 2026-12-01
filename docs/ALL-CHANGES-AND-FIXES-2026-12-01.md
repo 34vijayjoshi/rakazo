@@ -59,12 +59,14 @@ Inspired by Cloudflare's `cloudflare/agents` Code Mode architecture, Rakazo now 
 ## 9. Browser Auto-Stop on Run Completion & Alibaba Open Code Review Integration
 
 ### 9.1 Automatic Browser Stop When Task Finishes or Model Stops
+
 - **Lifecycle hook (`BrowserProvider.stopSession`)**: Added optional `stopSession(computer, context)` to `BrowserProvider` in `packages/adapter-kit/src/interfaces.ts`.
 - **AICcontrol Firefox tab cleanup**: Implemented `AicontrolBrowserProvider.stopSession` in `packages/adapters/src/aicontrol-browser.ts` to close tracked tabs via `DELETE /tabs/:tabId?userId=...` using a dedicated 5-second timeout signal so tabs close cleanly even when a run is cancelled or aborted.
 - **Desktop Chromium & run teardown**: Tracked `browserUsed` across `browser_navigate`, `browser_snapshot`, `browser_act`, `web_fetch`, `computer_act`, and `computer_observe` (including calls executed inside `code_mode`). In `finishRunAttempt` (`packages/adapters/src/run-lifecycle.ts`), whenever a run ends (`!lease.retainComputer`, skipping only during active human browser takeover) and **Auto-stop browser when task finishes** is enabled (default `On`), Rakazo invokes `browser.stopSession(...)` and disables `keepWarm` on screen release so Chromium exits immediately and releases RAM.
 - **Settings UI & persistence**: Added `autoStopBrowserEnabled` (default `true`) across `packages/contracts/src/service-credentials.ts`, `packages/adapters/src/service-credentials.ts`, `apps/api/src/service-credentials-config.ts`, and **Settings → Organization → Service keys → Auto-stop browser when task finishes** (`apps/web/src/components/ServiceCredentialsSettings.tsx`). Also fixed the Settings `dirty` check so toggling Code Mode, Monid, Tool-call limit, or Auto-stop browser alone enables the Save button.
 
 ### 9.2 Alibaba Open Code Review (`alibaba/open-code-review`) Integration
+
 - **Deterministic + AI Code Review Tools (`packages/adapters/src/open-code-review.ts`)**:
   - Added built-in `ocr_review` (workspace/branch/commit diff review + line verification) and `ocr_scan` (full-file/directory audit) tools wired into `packages/adapters/src/executor.ts` and usable both directly and inside `code_mode`.
   - **Delegation Mode (default, zero extra API key)**: Deterministically filters lockfiles/dist/binaries, groups related files (`foo.ts` + `foo.test.ts`, localized files) into cohesive review bundles (`bundleReviewFiles`), matches built-in security/correctness rules (`SQLi`, `XSS`, `command injection`, `hardcoded secrets`, `NPE`, `async/concurrency races`), and integrates `ocr delegate preview` when the `ocr` CLI is present.
