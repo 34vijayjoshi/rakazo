@@ -51,6 +51,7 @@ export function ServiceCredentialsSettings() {
   const [toolLimitDraft, setToolLimitDraft] = useState<number | null>(null);
   const [toolLimitInput, setToolLimitInput] = useState<string | null>(null);
   const [codeModeDraft, setCodeModeDraft] = useState<CodeMode | null>(null);
+  const [autoStopBrowserDraft, setAutoStopBrowserDraft] = useState<boolean | null>(null);
   const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
   const [fetchedDrexModels, setFetchedDrexModels] = useState<FetchedModel[]>([]);
   const [jevFetchNote, setJevFetchNote] = useState<string | null>(null);
@@ -101,6 +102,9 @@ export function ServiceCredentialsSettings() {
   const savedCodeMode: CodeMode = status.codeMode ?? DEFAULT_CODE_MODE;
   const codeMode: CodeMode = codeModeDraft ?? savedCodeMode;
   const codeModeChanged = codeMode !== savedCodeMode;
+  const savedAutoStopBrowser = status.autoStopBrowserEnabled ?? true;
+  const autoStopBrowser = autoStopBrowserDraft ?? savedAutoStopBrowser;
+  const autoStopBrowserChanged = autoStopBrowser !== savedAutoStopBrowser;
   const showJev = engine.mode === "jev" || engine.mode === "jev_drex";
   const showDrex = engine.mode === "drex" || engine.mode === "jev_drex";
 
@@ -121,7 +125,13 @@ export function ServiceCredentialsSettings() {
     JSON.stringify(status.telegramOwnerUserIds);
   const engineChanged = JSON.stringify(engine) !== JSON.stringify(savedEngine);
   const dirty =
-    fields.some((field) => draft[field.key]?.trim()) || ownerIdsChanged || engineChanged;
+    fields.some((field) => draft[field.key]?.trim()) ||
+    ownerIdsChanged ||
+    engineChanged ||
+    monidEnabledChanged ||
+    toolLimitChanged ||
+    codeModeChanged ||
+    autoStopBrowserChanged;
 
   function patchEngine(patch: Partial<DecisionEngineConfig>) {
     setSaved(false);
@@ -169,6 +179,7 @@ export function ServiceCredentialsSettings() {
       ...(monidEnabledChanged ? { monidEnabled } : {}),
       ...(toolLimitChanged ? { maxToolCallsPerTurn: toolLimit } : {}),
       ...(codeModeChanged ? { codeMode } : {}),
+      ...(autoStopBrowserChanged ? { autoStopBrowserEnabled: autoStopBrowser } : {}),
       ...(engineChanged ? { decisionEngine: engine } : {}),
     };
     for (const field of fields) {
@@ -186,6 +197,7 @@ export function ServiceCredentialsSettings() {
       setToolLimitDraft(null);
       setToolLimitInput(null);
       setCodeModeDraft(null);
+      setAutoStopBrowserDraft(null);
       setSaved(true);
     } catch (caught) {
       setError(errorText(caught, t`Could not save service keys`));
@@ -331,6 +343,42 @@ export function ServiceCredentialsSettings() {
                   </Button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          {/* Auto-stop browser when task finishes or model stops */}
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-body font-medium">Auto-stop browser when task finishes</p>
+              <p className="text-body-sm text-muted-foreground">
+                {autoStopBrowser
+                  ? "Enabled — automatically closes browser tabs and stops Chromium as soon as a task finishes or the model stops (skips only during human browser takeover)."
+                  : "Disabled — leaves browser tabs/processes warm between runs."}
+              </p>
+            </div>
+            <div className="flex gap-2" role="radiogroup" aria-label="Auto-stop browser">
+              <Button
+                type="button"
+                size="sm"
+                variant={autoStopBrowser ? "default" : "outline"}
+                onClick={() => {
+                  setAutoStopBrowserDraft(true);
+                  setSaved(false);
+                }}
+              >
+                On
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={!autoStopBrowser ? "default" : "outline"}
+                onClick={() => {
+                  setAutoStopBrowserDraft(false);
+                  setSaved(false);
+                }}
+              >
+                Off
+              </Button>
             </div>
           </div>
 

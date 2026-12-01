@@ -1,3 +1,4 @@
+import type { AdapterContext, ComputerRef } from "@rakazo/adapter-kit";
 import {
   runContinueJob,
   SandboxUnavailableError,
@@ -541,14 +542,22 @@ export async function retryRunSetup(
 /** Releases what an attempt held, however it ended, and lets the next waiting run start. */
 export async function finishRunAttempt(
   deps: ExecutorDeps,
-  run: { id: string; botId: string },
+  run: { id: string; botId: string; spaceId?: string; userId?: string },
   attempt: { id: string; workerId: string; fence: number },
   state: {
     lease: RunLeaseState;
     computerUse: RunComputerUseState;
     computerLease: ComputerExecutionLease | null;
   },
-  cleanup: { endRunConnectorState: (runId: string) => void; settleHelpers: () => Promise<void> },
+  cleanup: {
+    endRunConnectorState: (runId: string) => void;
+    settleHelpers: () => Promise<void>;
+    browser?: {
+      provider: ExecutorDeps["browser"];
+      autoStopEnabled: boolean;
+      fallbackComputers?: ComputerRef[];
+    };
+  },
 ): Promise<void> {
   const runId = run.id;
   const { workerId, fence } = attempt;
@@ -565,8 +574,39 @@ export async function finishRunAttempt(
     endRunConnectorState(runId);
   }
   if (!lease.retainComputer) {
+    const shouldAutoStopBrowser =
+      Boolean(computerUse.browserUsed) && cleanup.browser?.autoStopEnabled !== false;
+    if (shouldAutoStopBrowser && cleanup.browser?.provider?.stopSession) {
+      const stopTargets: ComputerRef[] = [];
+      const seenIds = new Set<string>();
+      const pushTarget = (target: ComputerRef | undefined) => {
+        if (!target || seenIds.has(target.id)) return;
+        seenIds.add(target.id);
+        stopTargets.push(target);
+      };
+      pushTarget(computerUse.screenRelease?.computer);
+      for (const fallback of cleanup.browser.fallbackComputers ?? []) {
+        pushTarget(fallback);
+      }
+      const stopSignal = AbortSignal.timeout(5_000);
+      for (const target of stopTargets) {
+        const stopContext: AdapterContext = computerUse.screenRelease
+          ? { ...computerUse.screenRelease.context, signal: stopSignal }
+          : {
+              operationId: `${runId}:browser-stop`,
+              traceId: runId,
+              spaceId: run.spaceId ?? "",
+              userId: run.userId ?? "",
+              runId,
+              botId: run.botId,
+              signal: stopSignal,
+            };
+        await cleanup.browser.provider.stopSession(target, stopContext).catch(() => undefined);
+      }
+    }
     if (computerUse.screenRelease) {
-      const releaseContext = computerUse.screenRelease.keepWarm
+      const keepWarm = computerUse.screenRelease.keepWarm && !shouldAutoStopBrowser;
+      const releaseContext = keepWarm
         ? { ...computerUse.screenRelease.context, keepScreenWarm: true }
         : computerUse.screenRelease.context;
       await deps.sandbox

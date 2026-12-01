@@ -135,6 +135,14 @@ import {
 } from "./model-selection.js";
 import { modelAcceptsImageInput } from "./model-vision.js";
 import { usesNativeShell } from "./native-shell.js";
+import type { CandidateReviewFinding } from "./open-code-review.js";
+import {
+  buildOpenCodeReviewTools,
+  OCR_REVIEW_TOOL_NAME,
+  OCR_SCAN_TOOL_NAME,
+  runOpenCodeReview,
+  runOpenCodeScan,
+} from "./open-code-review.js";
 import { createPaidServiceProvider } from "./paid-services-factory.js";
 import { paymentWalletConnected } from "./payment-wallets.js";
 import { restoreComputerModels } from "./pi-runtime-computer-mode.js";
@@ -524,7 +532,9 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         reason: "none",
         tool: undefined,
         screenRelease: undefined,
+        browserUsed: false,
       };
+      let autoStopBrowserEnabled = true;
       let runAbortController: AbortController | null = null;
       const runningHelpers = new Map<string, RunningHelper>();
       const settleHelpers = () => settleRunningHelpers(deps, run, runningHelpers);
@@ -1835,6 +1845,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         }
         const autoFailoverEnabled = liveCreds.autoFailoverEnabled !== false;
         const codeModeSetting = liveCreds.codeMode ?? DEFAULT_CODE_MODE;
+        autoStopBrowserEnabled = liveCreds.autoStopBrowserEnabled !== false;
 
         // The running model is not its own backup, unless another account serves it.
         const fallbackModels = autoFailoverEnabled
@@ -2065,16 +2076,18 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
 
         try {
           if (checkpointLoadError) throw checkpointLoadError;
+          const ocrTools = !scripted ? buildOpenCodeReviewTools() : [];
+          const allTools = ocrTools.length > 0 ? [...tools, ...ocrTools] : tools;
           const codeModeBuilt =
-            !scripted && codeModeSetting !== "off" && tools.length > 0
-              ? buildCodeModeTool(tools, codeModeSetting)
+            !scripted && codeModeSetting !== "off" && allTools.length > 0
+              ? buildCodeModeTool(allTools, codeModeSetting)
               : null;
           const runtimeTools =
             codeModeBuilt && codeModeSetting === "compact" && strategicConnectorTools.length >= 2
-              ? [...strategicBuiltins, codeModeBuilt.tool]
+              ? [...strategicBuiltins, ...ocrTools, codeModeBuilt.tool]
               : codeModeBuilt
-                ? [...tools, codeModeBuilt.tool]
-                : tools;
+                ? [...allTools, codeModeBuilt.tool]
+                : allTools;
           const runtimeEvents = deps.runtime.run(
             trackRunPromptVersion(deps.prisma, runId, {
               botId: bot.id,
@@ -2309,6 +2322,59 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               executeTool: scripted
                 ? undefined
                 : async (name, args, executionId, route, observer) => {
+                    const markBrowserUsed = (toolName: string) => {
+                      if (
+                        toolName === "browser_navigate" ||
+                        toolName === "browser_snapshot" ||
+                        toolName === "browser_act" ||
+                        toolName === "web_fetch" ||
+                        toolName === "computer_act" ||
+                        toolName === "computer_observe"
+                      ) {
+                        computerUse.browserUsed = true;
+                      }
+                    };
+                    const dispatchSingleTool = async (
+                      toolName: string,
+                      toolArgs: Record<string, unknown>,
+                    ) => {
+                      if (toolName === OCR_REVIEW_TOOL_NAME) {
+                        const result = await runOpenCodeReview({
+                          cwd: typeof toolArgs.cwd === "string" ? toolArgs.cwd : undefined,
+                          mode:
+                            toolArgs.mode === "native" ||
+                            toolArgs.mode === "verify" ||
+                            toolArgs.mode === "delegate"
+                              ? toolArgs.mode
+                              : "delegate",
+                          from: typeof toolArgs.from === "string" ? toolArgs.from : undefined,
+                          commit: typeof toolArgs.commit === "string" ? toolArgs.commit : undefined,
+                          findings: Array.isArray(toolArgs.findings)
+                            ? (toolArgs.findings as CandidateReviewFinding[])
+                            : undefined,
+                        });
+                        return {
+                          kind: "agent_tool_result" as const,
+                          content: [{ type: "text" as const, text: JSON.stringify(result) }],
+                        };
+                      }
+                      if (toolName === OCR_SCAN_TOOL_NAME) {
+                        const result = await runOpenCodeScan({
+                          cwd: typeof toolArgs.cwd === "string" ? toolArgs.cwd : undefined,
+                          targetPath:
+                            typeof toolArgs.targetPath === "string"
+                              ? toolArgs.targetPath
+                              : undefined,
+                          mode: toolArgs.mode === "native" ? "native" : "delegate",
+                        });
+                        return {
+                          kind: "agent_tool_result" as const,
+                          content: [{ type: "text" as const, text: JSON.stringify(result) }],
+                        };
+                      }
+                      markBrowserUsed(toolName);
+                      return applyTool(ctx, toolName, toolArgs, executionId, route, observer);
+                    };
                     if (name === CODE_MODE_TOOL_NAME && codeModeBuilt) {
                       const code = typeof args.code === "string" ? args.code : "";
                       const timeoutMs =
@@ -2319,11 +2385,11 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                         timeoutMs,
                         signal: context.signal,
                         invokeTool: (innerName, innerArgs) =>
-                          applyTool(ctx, innerName, innerArgs, executionId, route, observer),
+                          dispatchSingleTool(innerName, innerArgs),
                       });
                       return formatCodeModeToolResult(output);
                     }
-                    return applyTool(ctx, name, args, executionId, route, observer);
+                    return dispatchSingleTool(name, args);
                   },
               resolveModel: scripted
                 ? undefined
@@ -2456,7 +2522,22 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           run,
           { id: attempt.id, workerId, fence },
           { lease, computerUse, computerLease },
-          { endRunConnectorState, settleHelpers },
+          {
+            endRunConnectorState,
+            settleHelpers,
+            browser: {
+              provider: browser,
+              autoStopEnabled: autoStopBrowserEnabled,
+              fallbackComputers: [
+                {
+                  id: run.botId,
+                  botId: run.botId,
+                  kind: "docker",
+                  providerRef: run.botId,
+                },
+              ],
+            },
+          },
         );
       }
     },

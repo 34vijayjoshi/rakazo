@@ -53,3 +53,24 @@ Inspired by Cloudflare's `cloudflare/agents` Code Mode architecture, Rakazo now 
 - **PR #179 (`97549dcf6`)**: Optional **JEV / DREX / JEV+DREX** decision-engine integration (default `off`), editable custom base URLs, encrypted API keys, live model-list fetching (`fetchDecisionModels`), speculative browser action assist, and cache-safe admission context pruning.
 - **PR #178 (`fab4603de`)**: Security dependency overrides (`glob`, `cross-spawn`, `engine.io`) for `pnpm audit`.
 - **PR #177 (`5806c1f29`)**: 3-tier `web_fetch` cascade (`Monid /free/fetch` → keyless HTTP → `aicontrol-browser`).
+
+---
+
+## 9. Browser Auto-Stop on Run Completion & Alibaba Open Code Review Integration
+
+### 9.1 Automatic Browser Stop When Task Finishes or Model Stops
+
+- **Lifecycle hook (`BrowserProvider.stopSession`)**: Added optional `stopSession(computer, context)` to `BrowserProvider` in `packages/adapter-kit/src/interfaces.ts`.
+- **AICcontrol Firefox tab cleanup**: Implemented `AicontrolBrowserProvider.stopSession` in `packages/adapters/src/aicontrol-browser.ts` to close tracked tabs via `DELETE /tabs/:tabId?userId=...` using a dedicated 5-second timeout signal so tabs close cleanly even when a run is cancelled or aborted.
+- **Desktop Chromium & run teardown**: Tracked `browserUsed` across `browser_navigate`, `browser_snapshot`, `browser_act`, `web_fetch`, `computer_act`, and `computer_observe` (including calls executed inside `code_mode`). In `finishRunAttempt` (`packages/adapters/src/run-lifecycle.ts`), whenever a run ends (`!lease.retainComputer`, skipping only during active human browser takeover) and **Auto-stop browser when task finishes** is enabled (default `On`), Rakazo invokes `browser.stopSession(...)` and disables `keepWarm` on screen release so Chromium exits immediately and releases RAM.
+- **Settings UI & persistence**: Added `autoStopBrowserEnabled` (default `true`) across `packages/contracts/src/service-credentials.ts`, `packages/adapters/src/service-credentials.ts`, `apps/api/src/service-credentials-config.ts`, and **Settings → Organization → Service keys → Auto-stop browser when task finishes** (`apps/web/src/components/ServiceCredentialsSettings.tsx`). Also fixed the Settings `dirty` check so toggling Code Mode, Monid, Tool-call limit, or Auto-stop browser alone enables the Save button.
+
+### 9.2 Alibaba Open Code Review (`alibaba/open-code-review`) Integration
+
+- **Deterministic + AI Code Review Tools (`packages/adapters/src/open-code-review.ts`)**:
+  - Added built-in `ocr_review` (workspace/branch/commit diff review + line verification) and `ocr_scan` (full-file/directory audit) tools wired into `packages/adapters/src/executor.ts` and usable both directly and inside `code_mode`.
+  - **Delegation Mode (default, zero extra API key)**: Deterministically filters lockfiles/dist/binaries, groups related files (`foo.ts` + `foo.test.ts`, localized files) into cohesive review bundles (`bundleReviewFiles`), matches built-in security/correctness rules (`SQLi`, `XSS`, `command injection`, `hardcoded secrets`, `NPE`, `async/concurrency races`), and integrates `ocr delegate preview` when the `ocr` CLI is present.
+  - **Post-review line/position verifier (`verifyReviewFindings`)**: Parses unified diff hunks, verifies every `file:line` against actual changed lines, snaps minor LLM line drift (≤ 3 lines), flags out-of-diff findings, and sorts by severity.
+  - **Native Mode (`mode: "native"`)**: Runs `ocr review --format json` / `ocr scan --format json` when `@alibaba-group/open-code-review` is installed.
+- **Built-in Agent Skills**: Added **Open Code Review** and **Open Code Review Delegate** to `packages/adapters/src/builtin-skills.ts`.
+- **Optional GitHub Actions PR Reviewer**: Added `.github/workflows/open-code-review.yml`, gated on `secrets.OCR_API_KEY` so PR CI skips cleanly when unset and runs `alibaba/open-code-review@main` automatically when configured.

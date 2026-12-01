@@ -64,6 +64,9 @@ async function statusOf(
       ? { autoFailoverEnabled: credentials.autoFailoverEnabled }
       : {}),
     ...(credentials.codeMode !== undefined ? { codeMode: credentials.codeMode } : {}),
+    ...(credentials.autoStopBrowserEnabled !== undefined
+      ? { autoStopBrowserEnabled: credentials.autoStopBrowserEnabled }
+      : {}),
     ...(credentials.decisionEngine ? { decisionEngine: decisionEngineOf(credentials) } : {}),
   };
 }
@@ -118,6 +121,9 @@ export async function updateServiceCredentials(
   }
   if (input.codeMode !== undefined) {
     next.codeMode = input.codeMode;
+  }
+  if (input.autoStopBrowserEnabled !== undefined) {
+    next.autoStopBrowserEnabled = input.autoStopBrowserEnabled;
   }
   if (input.decisionEngine) {
     next.decisionEngine = {

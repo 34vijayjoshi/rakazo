@@ -697,6 +697,11 @@ export interface BrowserProvider {
     request: BrowserPurchaseCheckRequest,
     context: AdapterContext,
   ): Promise<BrowserPurchaseCheckResult>;
+  /**
+   * Stops/closes any open browser tab or session associated with this computer once a run finishes
+   * or stops, freeing browser processes and RAM. Must be safe to call when no session is open.
+   */
+  stopSession?(computer: ComputerRef, context: AdapterContext): Promise<void>;
 }
 
 /**

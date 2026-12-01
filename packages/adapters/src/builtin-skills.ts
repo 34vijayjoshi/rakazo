@@ -245,6 +245,27 @@ Hard limits, because this is read-only by design. Never edit, create, move or de
   },
   DESIGN_REVIEW_SKILL,
   {
+    name: "Open Code Review",
+    description: "Deterministic + AI diff and repo code review with verified line numbers",
+    body: `Run structured, low-noise code reviews using Alibaba Open Code Review's hybrid pipeline (deterministic file bundling + rule matching + line-position verification).
+
+1. Diff review: call \`ocr_review\` (with \`from: "main"\` for a branch, \`commit\` for one commit, or omitted for workspace changes). Default \`mode: "delegate"\` requires no extra API key; pass \`mode: "native"\` only when the \`ocr\` CLI has its own provider configured.
+2. Full-file audit: call \`ocr_scan\` with \`targetPath\` when reviewing unfamiliar code without a git diff.
+3. Review each returned bundle against its matched rules (SQLi, XSS, command injection, secrets, NPE, async races). Read surrounding file context before accusing.
+4. Verify line positions: call \`ocr_review\` with \`mode: "verify"\` and your candidate \`findings\` array so every file path and line number is deterministically checked against the actual diff hunks. Drop unverified findings.
+5. Report confirmed findings ordered by severity (\`critical\` -> \`high\` -> \`medium\` -> \`low\`) with exact \`file:line\`, root cause, and concrete fix.`,
+  },
+  {
+    name: "Open Code Review Delegate",
+    description: "Zero-extra-key code review: deterministic bundling judged by this model",
+    body: `Use Delegation Mode so deterministic tooling handles file selection, related-file bundling, rule resolution, and line verification while your active Rakazo model performs the review with zero extra API keys.
+
+1. Call \`ocr_review\` with \`mode: "delegate"\` (or \`ocr_scan\` for full directories). This skips lockfiles, build output, and binaries, groups paired files (such as source + test), and attaches matched security/correctness rules.
+2. Inspect each bundle independently so large changesets do not cause skipped files or context drift.
+3. Before replying, run \`ocr_review\` with \`mode: "verify"\` on your candidate findings to snap minor line drift and drop out-of-diff noise.
+4. Present only verified, high-signal findings ordered by severity, or state plainly that no defects were found.`,
+  },
+  {
     name: "Rakazo",
     description: "How to use or set up Rakazo: chat apps, your computer, billing, hosting",
     body: `Answer questions about Rakazo itself from its docs. Fetch the matching page with web_fetch before answering, then answer briefly in your own words and link the page. If fetching fails or is unavailable, answer only what this index says and link the page. Never invent menus, buttons, or steps the page doesn't show. Account-specific facts (credit balance, plan, usage) aren't in the docs: point to the screen that shows them.
