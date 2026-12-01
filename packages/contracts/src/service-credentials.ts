@@ -68,6 +68,7 @@ export type DecisionModelsFetchResult = z.infer<typeof DecisionModelsFetchResult
 
 /** The saved values, as unsealed from the deployment's record. Never exposed over RPC. */
 export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, string>> & {
+  monidEnabled?: boolean;
   decisionEngine?: Partial<DecisionEngineConfig>;
 };
 
@@ -85,6 +86,8 @@ export const ServiceCredentialsStatusSchema = z.object({
   telegramOwnerUserIds: z.array(z.string()),
   /** Whether new accounts are currently admitted, as the signup gate sees it. */
   signupsEnabled: z.boolean(),
+  /** Whether Monid web search/fetch is enabled when a Monid key is saved (default true). */
+  monidEnabled: z.boolean().optional(),
   /** Optional JEV / DREX decision-engine mode, custom base URLs, and selected models (default off). */
   decisionEngine: DecisionEngineConfigSchema.optional(),
 });
@@ -122,6 +125,7 @@ export const ServiceCredentialsUpdateSchema = z.object({
     .regex(/^[\d,\s]*$/, "Telegram user IDs must be numbers separated by commas")
     .optional(),
   signupsEnabled: z.boolean().optional(),
+  monidEnabled: z.boolean().optional(),
   decisionEngine: DecisionEngineConfigSchema.partial().optional(),
 });
 export type ServiceCredentialsUpdate = z.infer<typeof ServiceCredentialsUpdateSchema>;

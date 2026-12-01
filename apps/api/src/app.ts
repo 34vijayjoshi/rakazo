@@ -326,7 +326,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const serviceCredentials = await loadServiceCredentials(prisma, secrets);
   // The Telegram owner allowlist saved in Settings; empty leaves the bots open.
   const telegramOwnerUserIds = await loadTelegramOwnerUserIds(prisma);
-  runtimeEnv.tinyfishApiKey = serviceCredentials.tinyfishApiKey;
+  runtimeEnv.tinyfishApiKey =
+    serviceCredentials.monidEnabled === false ? undefined : serviceCredentials.tinyfishApiKey;
   runtimeEnv.naceApiKey = serviceCredentials.naceApiKey;
   runtimeEnv.typesafeApiKey = serviceCredentials.typesafeApiKey;
   runtimeEnv.decisionEngine = serviceCredentials.decisionEngine;

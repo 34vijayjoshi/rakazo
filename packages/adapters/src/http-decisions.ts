@@ -136,9 +136,24 @@ export async function fetchDecisionProviderModels(options: {
               ? ((body as Record<string, unknown>).models as unknown[])
               : []
           : [];
+      const hasEndpointTag = entries.some(
+        (item) =>
+          item &&
+          typeof item === "object" &&
+          typeof (item as Record<string, unknown>).endpoint === "string",
+      );
+      const filteredEntries =
+        options.provider === "jev" && hasEndpointTag
+          ? entries.filter(
+              (item) =>
+                item &&
+                typeof item === "object" &&
+                (item as Record<string, unknown>).endpoint === "/v1/systemone",
+            )
+          : entries;
       const parsed: Array<{ id: string; label?: string }> = [];
       const seen = new Set<string>();
-      for (const item of entries) {
+      for (const item of filteredEntries) {
         if (!item || typeof item !== "object") continue;
         const rec = item as Record<string, unknown>;
         const rawId =
@@ -210,9 +225,9 @@ export class HttpDecisionProvider implements DecisionProvider {
     let sent = false;
     try {
       sent = true;
-      const response = await (this.options.fetch ?? fetch)(
-        decisionSystemOneUrl(this.provider, this.options.baseUrl),
-        {
+      const endpoint = decisionSystemOneUrl(this.provider, this.options.baseUrl);
+      const doFetch = () =>
+        (this.options.fetch ?? fetch)(endpoint, {
           method: "POST",
           redirect: "error",
           signal: context.signal,
@@ -222,12 +237,25 @@ export class HttpDecisionProvider implements DecisionProvider {
             "Content-Type": "application/json",
           },
           body,
-        },
-      ).catch((error: unknown) => {
+        });
+      let response = await doFetch().catch((error: unknown) => {
         // A connection failure the caller did not cause never reached the provider.
         if (!context.signal.aborted) sent = false;
         throw error;
       });
+      if (
+        (response.status === 429 || response.status === 503 || response.status === 529) &&
+        !context.signal.aborted
+      ) {
+        void response.body?.cancel().catch(() => undefined);
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+        if (!context.signal.aborted) {
+          response = await doFetch().catch((error: unknown) => {
+            if (!context.signal.aborted) sent = false;
+            throw error;
+          });
+        }
+      }
       if (!response.ok) {
         if (response.status >= 400 && response.status < 500)
           usage = { inputTokens: 0, outputTokens: 0, costUsd: 0, usageSource: "provider-rejected" };

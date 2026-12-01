@@ -79,6 +79,7 @@ export * from "./createos-sandbox.js";
 export * from "./current-time.js";
 export * from "./cursor-cloud-agent.js";
 export * from "./data-retention.js";
+export * from "./decision-agent-boosts.js";
 export * from "./decision-browser.js";
 export * from "./decision-models.js";
 export * from "./decision-tools.js";
