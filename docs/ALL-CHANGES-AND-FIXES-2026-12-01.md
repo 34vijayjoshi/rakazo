@@ -95,3 +95,12 @@ Inspired by Cloudflare's `cloudflare/agents` Code Mode architecture, Rakazo now 
 
 - Removed all Camoufox clones and browser caches from InstaBox (~1.4 GB freed; `/data` dropped to 56% / 8.8 GB free).
 - Updated `/data/workspace/aicontrol-browser` to `gogibeta/aicontrol-browser@9f936d9` (low-RAM Gecko prefs + slim dependencies) and restarted cleanly on port `9377`.
+
+---
+
+## 11. Deep Stack Optimizations (Brotli, Compiled Vault/Supervisor, Docker Slimming, `MALLOC_ARENA_MAX=2` & Fresh `aicontrol-browser@a55c4a1`)
+
+- **Brotli + Gzip static asset serving (`apps/web/vite.config.ts`)**: Upgraded the production preview middleware to negotiate Brotli (`br`, quality 6) first with `gzip` fallback and `Cache-Control: public, max-age=31536000, immutable` on `/assets/*`.
+- **Compiled `vault` & `sandbox-supervisor` (`apps/vault/package.json`, `infra/sandboxes/supervisor/package.json`)**: Added `build-server.mjs` builds and switched both services from `tsx src/index.ts` to compiled `node --max-old-space-size=256 dist/index.js`, eliminating `tsx` runtime RAM and startup overhead.
+- **Docker image slimming & native memory tuning (`infra/compose/Dockerfile`)**: Added `MALLOC_ARENA_MAX=2`, stripped `apps/web/dist/assets/*.map` (~35 MB), `apps/web/e2e`, `packages/testkit`, and unit test files from the runtime image stage.
+- **Clean reinstall of `gogibeta/aicontrol-browser@a55c4a1` (InstaBox)**: Removed old browser repo/caches and 891 MB of unused macOS/Windows font packs (`1.3 GB -> 338 MB`), restarted with `MALLOC_ARENA_MAX=2` + `--max-old-space-size=256`.
