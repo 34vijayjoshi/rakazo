@@ -46,6 +46,8 @@ export function ServiceCredentialsSettings() {
   const [ownerIdsDraft, setOwnerIdsDraft] = useState<string | null>(null);
   const [engineDraft, setEngineDraft] = useState<DecisionEngineConfig | null>(null);
   const [monidEnabledDraft, setMonidEnabledDraft] = useState<boolean | null>(null);
+  const [toolLimitDraft, setToolLimitDraft] = useState<number | null>(null);
+  const [toolLimitInput, setToolLimitInput] = useState<string | null>(null);
   const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
   const [fetchedDrexModels, setFetchedDrexModels] = useState<FetchedModel[]>([]);
   const [jevFetchNote, setJevFetchNote] = useState<string | null>(null);
@@ -89,6 +91,10 @@ export function ServiceCredentialsSettings() {
   const savedMonidEnabled = status.monidEnabled ?? true;
   const monidEnabled = monidEnabledDraft ?? savedMonidEnabled;
   const monidEnabledChanged = monidEnabled !== savedMonidEnabled;
+  const savedToolLimit = status.maxToolCallsPerTurn ?? 250;
+  const toolLimit = toolLimitDraft ?? savedToolLimit;
+  const isUnlimitedToolLimit = toolLimit === 0;
+  const toolLimitChanged = toolLimit !== savedToolLimit;
   const showJev = engine.mode === "jev" || engine.mode === "jev_drex";
   const showDrex = engine.mode === "drex" || engine.mode === "jev_drex";
 
@@ -155,6 +161,7 @@ export function ServiceCredentialsSettings() {
     const values: ServiceCredentialsUpdate = {
       telegramOwnerUserIds: ownerIdsText,
       ...(monidEnabledChanged ? { monidEnabled } : {}),
+      ...(toolLimitChanged ? { maxToolCallsPerTurn: toolLimit } : {}),
       ...(engineChanged ? { decisionEngine: engine } : {}),
     };
     for (const field of fields) {
@@ -169,6 +176,8 @@ export function ServiceCredentialsSettings() {
       setOwnerIdsDraft(null);
       setEngineDraft(null);
       setMonidEnabledDraft(null);
+      setToolLimitDraft(null);
+      setToolLimitInput(null);
       setSaved(true);
     } catch (caught) {
       setError(errorText(caught, t`Could not save service keys`));
@@ -208,6 +217,77 @@ export function ServiceCredentialsSettings() {
       >
         {/* Edits made while a save is in flight would be replaced by what it saved. */}
         <fieldset className="contents" disabled={pending}>
+          {/* Per-turn tool-call limit (1 to Unlimited) */}
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3 grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-body font-medium">Per-turn tool-call limit</p>
+                <p className="text-body-sm text-muted-foreground">
+                  {isUnlimitedToolLimit
+                    ? "Unlimited — bots can make as many tool calls per turn as needed."
+                    : `Up to ${toolLimit} tool calls per turn (set any number from 1 up, or switch to Unlimited).`}
+                </p>
+              </div>
+              <div
+                className="flex gap-2"
+                role="radiogroup"
+                aria-label="Per-turn tool-call limit mode"
+              >
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={!isUnlimitedToolLimit ? "default" : "outline"}
+                  onClick={() => {
+                    const next = savedToolLimit > 0 ? savedToolLimit : 250;
+                    setToolLimitDraft(next);
+                    setToolLimitInput(String(next));
+                    setSaved(false);
+                  }}
+                >
+                  Custom
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={isUnlimitedToolLimit ? "default" : "outline"}
+                  onClick={() => {
+                    setToolLimitDraft(0);
+                    setToolLimitInput(null);
+                    setSaved(false);
+                  }}
+                >
+                  Unlimited
+                </Button>
+              </div>
+            </div>
+            {!isUnlimitedToolLimit ? (
+              <div className="flex items-center gap-2 pt-1">
+                <Input
+                  id={`${baseId}-maxToolCallsPerTurn`}
+                  type="number"
+                  min={1}
+                  max={100000}
+                  step={1}
+                  className="max-w-[160px]"
+                  aria-label="Max tool calls per turn"
+                  value={toolLimitInput ?? String(toolLimit)}
+                  onChange={(event) => {
+                    const raw = event.target.value;
+                    setToolLimitInput(raw);
+                    const parsed = Number.parseInt(raw, 10);
+                    if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 100000) {
+                      setToolLimitDraft(parsed);
+                      setSaved(false);
+                    }
+                  }}
+                />
+                <span className="text-body-sm text-muted-foreground">
+                  tool calls per turn (default 250)
+                </span>
+              </div>
+            ) : null}
+          </div>
+
           {/* Monid Web Search & Fetch On/Off toggle */}
           <div className="rounded-lg border border-border/80 bg-muted/30 p-3 flex flex-wrap items-center justify-between gap-3">
             <div>

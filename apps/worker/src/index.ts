@@ -157,6 +157,9 @@ async function main() {
   env.naceApiKey = serviceCredentials.naceApiKey;
   env.typesafeApiKey = serviceCredentials.typesafeApiKey;
   env.decisionEngine = serviceCredentials.decisionEngine;
+  if (serviceCredentials.maxToolCallsPerTurn !== undefined) {
+    process.env.MAX_TOOL_CALLS_PER_TURN = String(serviceCredentials.maxToolCallsPerTurn);
+  }
   const boardEvents = createBoardEvents(realtime);
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"

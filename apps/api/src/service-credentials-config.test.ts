@@ -221,4 +221,19 @@ describe("service credentials settings", () => {
     const status = await clearServiceCredentials(deps, actor, { keys: ["tinyfishApiKey"] });
     expect(status.telegramOwnerUserIds).toEqual(["42"]);
   });
+
+  it("persists custom and unlimited (0) per-turn tool-call limits", async () => {
+    const prev = process.env.MAX_TOOL_CALLS_PER_TURN;
+    try {
+      const { deps } = makeDeps();
+      const custom = await updateServiceCredentials(deps, actor, { maxToolCallsPerTurn: 500 });
+      expect(custom.maxToolCallsPerTurn).toBe(500);
+
+      const unlimited = await updateServiceCredentials(deps, actor, { maxToolCallsPerTurn: 0 });
+      expect(unlimited.maxToolCallsPerTurn).toBe(0);
+    } finally {
+      if (prev === undefined) delete process.env.MAX_TOOL_CALLS_PER_TURN;
+      else process.env.MAX_TOOL_CALLS_PER_TURN = prev;
+    }
+  });
 });

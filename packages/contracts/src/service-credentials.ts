@@ -69,6 +69,8 @@ export type DecisionModelsFetchResult = z.infer<typeof DecisionModelsFetchResult
 /** The saved values, as unsealed from the deployment's record. Never exposed over RPC. */
 export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, string>> & {
   monidEnabled?: boolean;
+  /** Per-turn tool-call limit: 0 = unlimited, >= 1 = exact limit, undefined = default (250). */
+  maxToolCallsPerTurn?: number;
   decisionEngine?: Partial<DecisionEngineConfig>;
 };
 
@@ -88,6 +90,8 @@ export const ServiceCredentialsStatusSchema = z.object({
   signupsEnabled: z.boolean(),
   /** Whether Monid web search/fetch is enabled when a Monid key is saved (default true). */
   monidEnabled: z.boolean().optional(),
+  /** Per-turn tool-call limit: 0 = unlimited, >= 1 = exact limit, omitted = default (250). */
+  maxToolCallsPerTurn: z.number().int().min(0).max(100_000).optional(),
   /** Optional JEV / DREX decision-engine mode, custom base URLs, and selected models (default off). */
   decisionEngine: DecisionEngineConfigSchema.optional(),
 });
@@ -126,6 +130,7 @@ export const ServiceCredentialsUpdateSchema = z.object({
     .optional(),
   signupsEnabled: z.boolean().optional(),
   monidEnabled: z.boolean().optional(),
+  maxToolCallsPerTurn: z.number().int().min(0).max(100_000).optional(),
   decisionEngine: DecisionEngineConfigSchema.partial().optional(),
 });
 export type ServiceCredentialsUpdate = z.infer<typeof ServiceCredentialsUpdateSchema>;
