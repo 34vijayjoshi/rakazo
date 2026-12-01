@@ -25,6 +25,10 @@ export const SERVICE_CREDENTIAL_KEYS: readonly ServiceCredentialKey[] =
 export const DecisionEngineModeSchema = z.enum(["off", "jev", "drex", "jev_drex"]);
 export type DecisionEngineMode = z.infer<typeof DecisionEngineModeSchema>;
 
+export const CodeModeSchema = z.enum(["off", "hybrid", "compact"]);
+export type CodeMode = z.infer<typeof CodeModeSchema>;
+export const DEFAULT_CODE_MODE: CodeMode = "hybrid";
+
 export const DEFAULT_JEV_BASE_URL = "https://api.typesafe.ai";
 export const DEFAULT_DREX_BASE_URL = "https://console.nace.ai";
 export const DEFAULT_JEV_ENGINE_MODEL = "jev-latest";
@@ -71,6 +75,10 @@ export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, stri
   monidEnabled?: boolean;
   /** Per-turn tool-call limit: 0 = unlimited, >= 1 = exact limit, undefined = default (250). */
   maxToolCallsPerTurn?: number;
+  /** Whether automatic model failover is enabled when the primary/selected model fails (default true). */
+  autoFailoverEnabled?: boolean;
+  /** Code Mode setting: off, hybrid (code_mode alongside tools), or compact (collapse MCP tools into code_mode). */
+  codeMode?: CodeMode;
   decisionEngine?: Partial<DecisionEngineConfig>;
 };
 
@@ -92,6 +100,10 @@ export const ServiceCredentialsStatusSchema = z.object({
   monidEnabled: z.boolean().optional(),
   /** Per-turn tool-call limit: 0 = unlimited, >= 1 = exact limit, omitted = default (250). */
   maxToolCallsPerTurn: z.number().int().min(0).max(100_000).optional(),
+  /** Whether automatic model failover is enabled when the primary/selected model fails (default true). */
+  autoFailoverEnabled: z.boolean().optional(),
+  /** Code Mode setting: off, hybrid, or compact (default hybrid). */
+  codeMode: CodeModeSchema.optional(),
   /** Optional JEV / DREX decision-engine mode, custom base URLs, and selected models (default off). */
   decisionEngine: DecisionEngineConfigSchema.optional(),
 });
@@ -131,6 +143,8 @@ export const ServiceCredentialsUpdateSchema = z.object({
   signupsEnabled: z.boolean().optional(),
   monidEnabled: z.boolean().optional(),
   maxToolCallsPerTurn: z.number().int().min(0).max(100_000).optional(),
+  autoFailoverEnabled: z.boolean().optional(),
+  codeMode: CodeModeSchema.optional(),
   decisionEngine: DecisionEngineConfigSchema.partial().optional(),
 });
 export type ServiceCredentialsUpdate = z.infer<typeof ServiceCredentialsUpdateSchema>;

@@ -1,7 +1,7 @@
 import type { AgentRunRequest, ComputerRef, SemanticMemoryProvider } from "@rakazo/adapter-kit";
 import { DEFAULT_CONTEXT_STRATEGY, runContinueJob } from "@rakazo/adapter-kit";
-import type { MessageBlock, RunStatus } from "@rakazo/contracts";
-import { disabledBuiltinToolSet } from "@rakazo/contracts";
+import type { MessageBlock, RunStatus, StoredServiceCredentials } from "@rakazo/contracts";
+import { DEFAULT_CODE_MODE, disabledBuiltinToolSet } from "@rakazo/contracts";
 import {
   BACKGROUND_HELPER_TRIGGER,
   botMessageAllowsSilence,
@@ -65,6 +65,12 @@ import { createBrowserProvider } from "./browser-provider-factory.js";
 import { partitionTools } from "./builtin-tool-bridge.js";
 import { agentConnectionTools, builtinAgentTools } from "./builtin-tools.js";
 import { cloudAgentsEnabled } from "./cloud-agent-factory.js";
+import {
+  buildCodeModeTool,
+  CODE_MODE_TOOL_NAME,
+  executeCodeMode,
+  formatCodeModeToolResult,
+} from "./code-mode.js";
 import { mergeConnectedPlugins, needsLivePluginSync } from "./composio-connector.js";
 import { diskNoteInstruction, recordComputerDisk } from "./computer-disk.js";
 import { scheduleComputerSleep } from "./computer-idle.js";
@@ -1820,15 +1826,27 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           spaceId: run.spaceId,
           userId: run.userId,
         });
+        const liveCreds: StoredServiceCredentials =
+          typeof deps.prisma?.deploymentSettings?.findUnique === "function" && deps.secretStore
+            ? await loadServiceCredentials(deps.prisma, deps.secretStore).catch(() => ({}))
+            : {};
+        if (liveCreds.maxToolCallsPerTurn !== undefined) {
+          process.env.MAX_TOOL_CALLS_PER_TURN = String(liveCreds.maxToolCallsPerTurn);
+        }
+        const autoFailoverEnabled = liveCreds.autoFailoverEnabled !== false;
+        const codeModeSetting = liveCreds.codeMode ?? DEFAULT_CODE_MODE;
+
         // The running model is not its own backup, unless another account serves it.
-        const fallbackModels = (await backups.load()).filter(
-          (candidate) =>
-            !backups.unavailable.has(candidate) &&
-            (candidate.provider !== runModelProvider ||
-              candidate.modelId !== runModelId ||
-              (candidate.credentialId !== undefined &&
-                candidate.credentialId !== mainRunModel.connectionId)),
-        );
+        const fallbackModels = autoFailoverEnabled
+          ? (await backups.load()).filter(
+              (candidate) =>
+                !backups.unavailable.has(candidate) &&
+                (candidate.provider !== runModelProvider ||
+                  candidate.modelId !== runModelId ||
+                  (candidate.credentialId !== undefined &&
+                    candidate.credentialId !== mainRunModel.connectionId)),
+            )
+          : [];
         // The running connection's other pooled keys/accounts are the first
         // backups: the same model on the next key, ahead of every configured
         // backup model. The entry serving the run is the model itself, so it
@@ -1841,7 +1859,12 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           thinkingLevel?: AgentRunRequest["model"]["thinkingLevel"];
         };
         const poolFallbackModels: FallbackCandidate[] = [];
-        if (credential && mainRunModel.keyId && mainRunModel.connectionId === credential.id) {
+        if (
+          autoFailoverEnabled &&
+          credential &&
+          mainRunModel.keyId &&
+          mainRunModel.connectionId === credential.id
+        ) {
           try {
             const entries = await listModelCredentialKeys(deps.prisma, {
               userId: run.userId,
@@ -1866,7 +1889,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
         // kill the run). Checks both userModelCredential and userModelPreference so
         // connections without an explicit per-connection model override still participate.
         const connectedFallbackModels: FallbackCandidate[] = [];
-        if (!scripted) {
+        if (!scripted && autoFailoverEnabled) {
           try {
             const [otherCredentials, otherPrefs] = await Promise.all([
               deps.prisma.userModelCredential?.findMany?.({
@@ -1994,15 +2017,14 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
             connectedFallbackModels.length = 0;
           }
         }
-        const runFallbackModels: FallbackCandidate[] = [
-          ...poolFallbackModels,
-          ...fallbackModels,
-          ...connectedFallbackModels,
-        ];
+        const runFallbackModels: FallbackCandidate[] = autoFailoverEnabled
+          ? [...poolFallbackModels, ...fallbackModels, ...connectedFallbackModels]
+          : [];
         getLogger().info("run.model.fallbacks", {
           runId,
           primaryProvider: runModelProvider,
           primaryModel: runModelId,
+          autoFailoverEnabled,
           count: runFallbackModels.length,
           candidates: runFallbackModels.map((c) => `${c.provider}/${c.modelId}`).join(","),
         });
@@ -2043,17 +2065,16 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
 
         try {
           if (checkpointLoadError) throw checkpointLoadError;
-          if (
-            typeof deps.prisma?.deploymentSettings?.findUnique === "function" &&
-            deps.secretStore
-          ) {
-            const liveCreds = await loadServiceCredentials(deps.prisma, deps.secretStore).catch(
-              () => ({}) as { maxToolCallsPerTurn?: number },
-            );
-            if (liveCreds.maxToolCallsPerTurn !== undefined) {
-              process.env.MAX_TOOL_CALLS_PER_TURN = String(liveCreds.maxToolCallsPerTurn);
-            }
-          }
+          const codeModeBuilt =
+            !scripted && codeModeSetting !== "off" && tools.length > 0
+              ? buildCodeModeTool(tools, codeModeSetting)
+              : null;
+          const runtimeTools =
+            codeModeBuilt && codeModeSetting === "compact" && strategicConnectorTools.length >= 2
+              ? [...strategicBuiltins, codeModeBuilt.tool]
+              : codeModeBuilt
+                ? [...tools, codeModeBuilt.tool]
+                : tools;
           const runtimeEvents = deps.runtime.run(
             trackRunPromptVersion(deps.prisma, runId, {
               botId: bot.id,
@@ -2172,7 +2193,7 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                     (block) => block.kind === "image" && block.imageHandling === "confirm",
                   ),
               ),
-              tools,
+              tools: runtimeTools,
               // The live array: secrets learned later in the run redact too.
               secrets: runSecrets,
               model: mainRunModel,
@@ -2287,8 +2308,23 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
               emptyResponseText,
               executeTool: scripted
                 ? undefined
-                : (name, args, executionId, route, observer) =>
-                    applyTool(ctx, name, args, executionId, route, observer),
+                : async (name, args, executionId, route, observer) => {
+                    if (name === CODE_MODE_TOOL_NAME && codeModeBuilt) {
+                      const code = typeof args.code === "string" ? args.code : "";
+                      const timeoutMs =
+                        typeof args.timeoutMs === "number" ? args.timeoutMs : undefined;
+                      const output = await executeCodeMode({
+                        code,
+                        bundle: codeModeBuilt.bundle,
+                        timeoutMs,
+                        signal: context.signal,
+                        invokeTool: (innerName, innerArgs) =>
+                          applyTool(ctx, innerName, innerArgs, executionId, route, observer),
+                      });
+                      return formatCodeModeToolResult(output);
+                    }
+                    return applyTool(ctx, name, args, executionId, route, observer);
+                  },
               resolveModel: scripted
                 ? undefined
                 : (provider, modelId) =>

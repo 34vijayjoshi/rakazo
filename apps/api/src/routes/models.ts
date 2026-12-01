@@ -60,6 +60,7 @@ import {
   throwIfAborted,
 } from "../model-credentials.js";
 import { assertCompatibleDefaultChange } from "../model-pins.js";
+import { getModelAutoFailover, setModelAutoFailover } from "../service-credentials-config.js";
 import type { RouterContext } from "./context.js";
 
 export function modelsRoutes(ctx: RouterContext) {
@@ -217,6 +218,16 @@ export function modelsRoutes(ctx: RouterContext) {
         );
         return { ok: true as const };
       }),
+      autoFailover: authed.models.autoFailover.handler(async () => ({
+        enabled: await getModelAutoFailover({ prisma: deps.prisma, secrets: deps.secrets }),
+      })),
+      setAutoFailover: authed.models.setAutoFailover.handler(async ({ context, input }) => ({
+        enabled: await setModelAutoFailover(
+          { prisma: deps.prisma, secrets: deps.secrets },
+          context.actor,
+          input.enabled,
+        ),
+      })),
       connect: authed.models.connect.handler(async ({ context, input }) => {
         const record = await firstModelConnectAnalytics(deps, context.actor, "api_key");
         record(input.provider, { name: "model_connect_started" });

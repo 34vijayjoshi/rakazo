@@ -519,7 +519,7 @@ services:
     # Node runs directly, not through pnpm: pnpm does not pass SIGTERM on, so a stop would kill the
     # process before its graceful shutdown finishes in-flight requests and jobs.
     working_dir: /app/apps/api
-    command: ["node", "--enable-source-maps", "dist/index.js"]
+    command: ["node", "--max-old-space-size=640", "--enable-source-maps", "dist/index.js"]
     init: true
     security_opt:
       - no-new-privileges:true
@@ -611,7 +611,14 @@ services:
     working_dir: /app/apps/worker
     # Busy runs allocate fast; a larger young generation cuts the garbage collection that otherwise
     # takes most of the worker's CPU.
-    command: ["node", "--enable-source-maps", "--max-semi-space-size=64", "dist/index.js"]
+    command:
+      [
+        "node",
+        "--max-old-space-size=1024",
+        "--enable-source-maps",
+        "--max-semi-space-size=64",
+        "dist/index.js",
+      ]
     # A stop lets the running jobs finish rather than killing them mid-way, which would leave each
     # locked for hours. Above JOB_DRAIN_TIMEOUT_MS in packages/adapters/src/wakeup.ts.
     stop_grace_period: 50m

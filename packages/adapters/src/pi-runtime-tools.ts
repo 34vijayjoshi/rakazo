@@ -1113,6 +1113,10 @@ export function toolCallBudgetFor(runId: string, options?: { routine?: boolean }
   // cross, and the usage records already hold its totals. Kept budgets persist
   // across a pause/resume of the same run, counts included.
   if (limits.toolCallLimit > 0 || limits.tokenLimit > 0 || limits.costLimitUsd > 0) {
+    if (toolCallBudgetsByRun.size >= 500) {
+      const oldestKey = toolCallBudgetsByRun.keys().next().value;
+      if (oldestKey !== undefined) toolCallBudgetsByRun.delete(oldestKey);
+    }
     toolCallBudgetsByRun.set(runId, budget);
   }
   return budget;

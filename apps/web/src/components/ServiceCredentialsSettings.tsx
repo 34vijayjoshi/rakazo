@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  CodeMode,
   DecisionEngineConfig,
   DecisionEngineMode,
   ServiceCredentialKey,
@@ -7,6 +8,7 @@ import type {
   ServiceCredentialsUpdate,
 } from "@rakazo/contracts";
 import {
+  DEFAULT_CODE_MODE,
   DEFAULT_DECISION_ENGINE_CONFIG,
   DEFAULT_DREX_BASE_URL,
   DEFAULT_JEV_BASE_URL,
@@ -48,6 +50,7 @@ export function ServiceCredentialsSettings() {
   const [monidEnabledDraft, setMonidEnabledDraft] = useState<boolean | null>(null);
   const [toolLimitDraft, setToolLimitDraft] = useState<number | null>(null);
   const [toolLimitInput, setToolLimitInput] = useState<string | null>(null);
+  const [codeModeDraft, setCodeModeDraft] = useState<CodeMode | null>(null);
   const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
   const [fetchedDrexModels, setFetchedDrexModels] = useState<FetchedModel[]>([]);
   const [jevFetchNote, setJevFetchNote] = useState<string | null>(null);
@@ -95,6 +98,9 @@ export function ServiceCredentialsSettings() {
   const toolLimit = toolLimitDraft ?? savedToolLimit;
   const isUnlimitedToolLimit = toolLimit === 0;
   const toolLimitChanged = toolLimit !== savedToolLimit;
+  const savedCodeMode: CodeMode = status.codeMode ?? DEFAULT_CODE_MODE;
+  const codeMode: CodeMode = codeModeDraft ?? savedCodeMode;
+  const codeModeChanged = codeMode !== savedCodeMode;
   const showJev = engine.mode === "jev" || engine.mode === "jev_drex";
   const showDrex = engine.mode === "drex" || engine.mode === "jev_drex";
 
@@ -162,6 +168,7 @@ export function ServiceCredentialsSettings() {
       telegramOwnerUserIds: ownerIdsText,
       ...(monidEnabledChanged ? { monidEnabled } : {}),
       ...(toolLimitChanged ? { maxToolCallsPerTurn: toolLimit } : {}),
+      ...(codeModeChanged ? { codeMode } : {}),
       ...(engineChanged ? { decisionEngine: engine } : {}),
     };
     for (const field of fields) {
@@ -178,6 +185,7 @@ export function ServiceCredentialsSettings() {
       setMonidEnabledDraft(null);
       setToolLimitDraft(null);
       setToolLimitInput(null);
+      setCodeModeDraft(null);
       setSaved(true);
     } catch (caught) {
       setError(errorText(caught, t`Could not save service keys`));
@@ -286,6 +294,44 @@ export function ServiceCredentialsSettings() {
                 </span>
               </div>
             ) : null}
+          </div>
+
+          {/* Code Mode (TypeScript tool batching, inspired by Cloudflare Agents) */}
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3 grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-body font-medium">Code Mode (TypeScript tool batching)</p>
+                <p className="text-body-sm text-muted-foreground">
+                  {codeMode === "off"
+                    ? "Disabled — agents invoke tools one by one."
+                    : codeMode === "compact"
+                      ? "Compact MCP — collapses connected MCP tools into a single typed code_mode tool to cut schema token usage."
+                      : "Hybrid — exposes the sandboxed code_mode tool alongside normal tools so agents can chain multi-step tool calls in one turn."}
+                </p>
+              </div>
+              <div className="flex gap-2" role="radiogroup" aria-label="Code Mode">
+                {(
+                  [
+                    { id: "off", label: "Off" },
+                    { id: "hybrid", label: "Hybrid" },
+                    { id: "compact", label: "Compact MCP" },
+                  ] as const
+                ).map((option) => (
+                  <Button
+                    key={option.id}
+                    type="button"
+                    size="sm"
+                    variant={codeMode === option.id ? "default" : "outline"}
+                    onClick={() => {
+                      setCodeModeDraft(option.id);
+                      setSaved(false);
+                    }}
+                  >
+                    {option.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Monid Web Search & Fetch On/Off toggle */}

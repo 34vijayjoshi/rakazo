@@ -2,7 +2,9 @@ import type { PrismaClient } from "@rakazo/db";
 import { describe, expect, it, vi } from "vitest";
 import {
   clearServiceCredentials,
+  getModelAutoFailover,
   getServiceCredentials,
+  setModelAutoFailover,
   updateServiceCredentials,
 } from "./service-credentials-config.js";
 
@@ -235,5 +237,26 @@ describe("service credentials settings", () => {
       if (prev === undefined) delete process.env.MAX_TOOL_CALLS_PER_TURN;
       else process.env.MAX_TOOL_CALLS_PER_TURN = prev;
     }
+  });
+
+  it("persists autoFailoverEnabled (default true) and codeMode settings", async () => {
+    const { deps } = makeDeps();
+    expect(await getModelAutoFailover(deps)).toBe(true);
+
+    expect(await setModelAutoFailover(deps, actor, false)).toBe(false);
+    expect(await getModelAutoFailover(deps)).toBe(false);
+
+    const status = await updateServiceCredentials(deps, actor, {
+      codeMode: "compact",
+      monidEnabled: false,
+    });
+    expect(status.codeMode).toBe("compact");
+    expect(status.monidEnabled).toBe(false);
+    expect(status.autoFailoverEnabled).toBe(false);
+
+    const reloaded = await getServiceCredentials(deps, actor);
+    expect(reloaded.codeMode).toBe("compact");
+    expect(reloaded.monidEnabled).toBe(false);
+    expect(reloaded.autoFailoverEnabled).toBe(false);
   });
 });

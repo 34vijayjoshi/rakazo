@@ -54,6 +54,7 @@ export * from "./cloud-agent-provider-env.js";
 export * from "./cloud-agent-service.js";
 export * from "./cloud-agent-tools.js";
 export * from "./cloud-agent-tools-select.js";
+export * from "./code-mode.js";
 export * from "./combined-web.js";
 export * from "./composio-catalog-cache.js";
 export * from "./composio-connector.js";

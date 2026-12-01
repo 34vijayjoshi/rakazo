@@ -17,7 +17,7 @@ import {
   DropdownMenuItem,
   Spinner,
 } from "@rakazo/ui-web";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
@@ -25,6 +25,7 @@ import { ConfirmDialog } from "../components/ConfirmDialog";
 import { SettingsPageHeader } from "../components/SettingsPageHeader";
 import type { ModelCredential } from "../lib/model-auth";
 import { useSpaceQueries } from "../lib/query";
+import { useSpaceRpc } from "../lib/space-rpc";
 import type { ModelRoleConnectIntent } from "./ModelRoleSettings";
 import { ModelRoleSettings, useModelRole } from "./ModelRoleSettings";
 import { CompatibleModelFields } from "./model-settings/compatible-model-fields";
@@ -141,9 +142,23 @@ export function ModelSettingsOverlay({
   // The approval model only judges actions in Auto, so it shows only then. A Space may
   // inherit Approvals from the account, so its page asks for whichever copy applies there.
   const queries = useSpaceQueries();
+  const rpc = useSpaceRpc();
+  const queryClient = useQueryClient();
   const approvalMode = useQuery(
     queries.autoReview.get.queryOptions({ input: scope === "account" ? { scope } : {} }),
   ).data?.mode;
+  const autoFailoverQuery = useQuery({
+    queryKey: ["models", "autoFailover"],
+    queryFn: () => rpc.models.autoFailover(),
+    enabled: Boolean(me),
+  });
+  const autoFailoverEnabled = autoFailoverQuery.data?.enabled ?? true;
+  const setAutoFailover = useMutation({
+    mutationFn: (enabled: boolean) => rpc.models.setAutoFailover({ enabled }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["models", "autoFailover"], data);
+    },
+  });
   // Screen work runs on the main model unless it cannot read images, so the computer-use
   // list shows only then, once one is chosen, or when asked for from the main model's menu.
   const [computerOpened, setComputerOpened] = useState(false);
@@ -391,6 +406,53 @@ export function ModelSettingsOverlay({
               )
             }
           />
+          <div
+            data-testid="model-auto-failover-setting"
+            className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/30 px-4 py-3"
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-body font-medium text-foreground">
+                <Trans>Automatic model failover</Trans>
+              </p>
+              <p className="text-body-sm text-muted-foreground">
+                {autoFailoverEnabled ? (
+                  <Trans>
+                    Enabled — automatically switch to the next backup or connected model if the
+                    selected model fails.
+                  </Trans>
+                ) : (
+                  <Trans>
+                    Disabled — stay on the selected model and show the exact error it returns if a
+                    request fails.
+                  </Trans>
+                )}
+              </p>
+            </div>
+            <div
+              className="flex shrink-0 gap-2"
+              role="radiogroup"
+              aria-label="Automatic model failover"
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant={autoFailoverEnabled ? "default" : "outline"}
+                disabled={setAutoFailover.isPending}
+                onClick={() => setAutoFailover.mutate(true)}
+              >
+                <Trans>On</Trans>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={!autoFailoverEnabled ? "default" : "outline"}
+                disabled={setAutoFailover.isPending}
+                onClick={() => setAutoFailover.mutate(false)}
+              >
+                <Trans>Off</Trans>
+              </Button>
+            </div>
+          </div>
           {approvalMode === "auto" ? (
             <ModelRoleSettings
               userId={me.userId}
