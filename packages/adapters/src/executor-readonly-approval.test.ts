@@ -3252,7 +3252,7 @@ describe("Auto Review of new sites", () => {
     it("honors Never ask for save_memory in an owner-started chat without pausing", async () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, { ...save, name: "save_memory", executionId: "call-3" }]);
-      await f.run({ allowFailure: true });
+      await f.run(true);
       expect(isApprovalPausedResult(f.results.at(-1))).toBe(false);
     });
 
