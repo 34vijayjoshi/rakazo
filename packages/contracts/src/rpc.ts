@@ -220,6 +220,8 @@ import {
 import { SearchQueryOutputSchema } from "./search.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 import {
+  DecisionModelsFetchResultSchema,
+  DecisionModelsFetchSchema,
   ServiceCredentialsClearSchema,
   ServiceCredentialsStatusSchema,
   ServiceCredentialsUpdateSchema,
@@ -540,6 +542,9 @@ export const appContract = {
     get: oc.output(ServiceCredentialsStatusSchema),
     update: oc.input(ServiceCredentialsUpdateSchema).output(ServiceCredentialsStatusSchema),
     clear: oc.input(ServiceCredentialsClearSchema).output(ServiceCredentialsStatusSchema),
+    fetchDecisionModels: oc
+      .input(DecisionModelsFetchSchema)
+      .output(DecisionModelsFetchResultSchema),
   },
   /** Admin file browser over the operator-chosen SYSTEM_FILES_ROOT; disabled when unset. */
   systemFiles: {

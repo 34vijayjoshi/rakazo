@@ -5,6 +5,7 @@ import { COMPUTER_COMMAND_OUTPUT_MAX_CHARS } from "@rakazo/contracts";
 import { redactSecrets, sandboxCommandTimeoutMs } from "@rakazo/core";
 import { RunHistoryWriteError, releasePayment } from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
+import { pruneToolOutputAtAdmission } from "./admission-context-pruner.js";
 import { redactShellStreams } from "./agent-environment.js";
 import {
   resolveCodeFill,
@@ -36,6 +37,7 @@ import {
   unchangedVisualLoopToolResult,
   unchangedVisualStreakAfterPageBrowser,
 } from "./computer-tools.js";
+import { selectBrowserActionWithDecision } from "./decision-browser.js";
 import {
   desktopGuardApplies,
   desktopProtectionGuardMessage,
@@ -349,6 +351,47 @@ export async function pageBrowserTool(ctx: RunContext, call: ToolCall) {
       name,
       result,
     );
+    if (ctx.providers.decisions && result && typeof result === "object") {
+      const record = result as Record<string, unknown>;
+      const goal =
+        typeof args.query === "string" && args.query.trim()
+          ? args.query.trim()
+          : (ctx.task?.prompt ?? "complete the active browser task");
+      const rawSnapshot =
+        typeof record.snapshot === "string"
+          ? record.snapshot
+          : typeof record.text === "string"
+            ? record.text
+            : null;
+      if (rawSnapshot) {
+        if (name === "browser_snapshot") {
+          const suggestion = await selectBrowserActionWithDecision(
+            ctx.providers.decisions.provider,
+            ctx.providers.decisions.model,
+            {
+              goal,
+              url: typeof record.url === "string" ? record.url : "",
+              snapshot: rawSnapshot,
+            },
+            context,
+          ).catch(() => null);
+          if (suggestion) record.decisionSuggestion = suggestion;
+        }
+        if (rawSnapshot.length > 8_000) {
+          const pruned = await pruneToolOutputAtAdmission(rawSnapshot, {
+            goal,
+            decision: ctx.providers.decisions.provider,
+            model: ctx.providers.decisions.model,
+            context,
+          }).catch(() => ({ text: rawSnapshot, pruned: false }));
+          if (pruned.pruned) {
+            if (typeof record.snapshot === "string") record.snapshot = pruned.text;
+            else if (typeof record.text === "string") record.text = pruned.text;
+            record.admissionPruned = true;
+          }
+        }
+      }
+    }
     return browserResultForModel(result);
   }, call.finish);
 }

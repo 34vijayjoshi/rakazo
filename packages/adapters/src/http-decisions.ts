@@ -32,6 +32,147 @@ const responseSchema = z.object({
 });
 
 /** Implementations of the same decision protocol; endpoint and auth never come from model output. */
+const DEFAULT_SYSTEMONE_BASE_URLS = {
+  openrouter: "https://openrouter.ai",
+  nace: "https://console.nace.ai",
+  typesafe: "https://api.typesafe.ai",
+} as const;
+
+/**
+ * Normalizes a user-supplied JEV or DREX base URL (e.g. `https://100milionseek.top`,
+ * `https://100milionseek.top/v1`, or `https://console.nace.ai/v1/systemone`) to its
+ * clean origin/root without trailing `/v1` or `/v1/systemone`.
+ */
+export function normalizeDecisionBaseUrl(
+  provider: "openrouter" | "typesafe" | "nace",
+  baseUrl?: string,
+): string {
+  const raw = baseUrl?.trim();
+  if (!raw) return DEFAULT_SYSTEMONE_BASE_URLS[provider];
+  return raw
+    .replace(/\/+$/, "")
+    .replace(/\/v1\/systemone$/i, "")
+    .replace(/\/v1\/models$/i, "")
+    .replace(/\/v1$/i, "");
+}
+
+export function decisionSystemOneUrl(
+  provider: "openrouter" | "typesafe" | "nace",
+  baseUrl?: string,
+): string {
+  if (provider === "openrouter" && !baseUrl?.trim()) {
+    return "https://openrouter.ai/api/alpha/decisions";
+  }
+  return `${normalizeDecisionBaseUrl(provider, baseUrl)}/v1/systemone`;
+}
+
+export function decisionModelsUrl(provider: "typesafe" | "nace", baseUrl?: string): string {
+  return `${normalizeDecisionBaseUrl(provider, baseUrl)}/v1/models`;
+}
+
+const FALLBACK_DECISION_MODELS = {
+  jev: [
+    { id: "jev-latest", label: "Jev Latest (auto)" },
+    { id: "jev-1.14.0", label: "Jev 1.14.0" },
+    { id: "jev-1.13-free", label: "Jev 1.13 Free (100milionseek)" },
+    { id: "jev-1.13.0", label: "Jev 1.13.0" },
+  ],
+  drex: [
+    { id: "drex-latest", label: "Drex Latest (drex-max-v1.2)" },
+    { id: "drex-max-v1.2", label: "Drex Max v1.2 (262K multimodal)" },
+    { id: "drex-max-finance", label: "Drex Max Finance (262K)" },
+  ],
+} as const;
+
+/**
+ * Fetches available models from a JEV or DREX endpoint (`GET <baseUrl>/v1/models`).
+ * Supports OpenAI/TypeSafe `{ data: [{ id }] }`, Nace `{ models: [{ name, description }] }`,
+ * and plain arrays. Falls back cleanly with known defaults if a custom gateway does not
+ * expose `/v1/models`.
+ */
+export async function fetchDecisionProviderModels(options: {
+  provider: "jev" | "drex";
+  baseUrl?: string;
+  apiKey?: string;
+  fetch?: typeof globalThis.fetch;
+  signal?: AbortSignal;
+}): Promise<{
+  models: Array<{ id: string; label?: string }>;
+  source: "live" | "fallback";
+  note?: string;
+}> {
+  const mappedProvider = options.provider === "drex" ? "nace" : "typesafe";
+  const url = decisionModelsUrl(mappedProvider, options.baseUrl);
+  const fetchFn = options.fetch ?? fetch;
+  try {
+    const headers: Record<string, string> = { Accept: "application/json" };
+    if (options.apiKey?.trim()) {
+      headers.Authorization = `Bearer ${options.apiKey.trim()}`;
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12_000);
+    const onAbort = () => controller.abort();
+    options.signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      const response = await fetchFn(url, {
+        method: "GET",
+        headers,
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        return {
+          models: [...FALLBACK_DECISION_MODELS[options.provider]],
+          source: "fallback",
+          note: `Endpoint returned HTTP ${response.status} on /v1/models; showing known defaults (you can also type any model ID).`,
+        };
+      }
+      const body = (await response.json()) as unknown;
+      const entries: unknown[] = Array.isArray(body)
+        ? body
+        : body && typeof body === "object"
+          ? Array.isArray((body as Record<string, unknown>).data)
+            ? ((body as Record<string, unknown>).data as unknown[])
+            : Array.isArray((body as Record<string, unknown>).models)
+              ? ((body as Record<string, unknown>).models as unknown[])
+              : []
+          : [];
+      const parsed: Array<{ id: string; label?: string }> = [];
+      const seen = new Set<string>();
+      for (const item of entries) {
+        if (!item || typeof item !== "object") continue;
+        const rec = item as Record<string, unknown>;
+        const rawId =
+          typeof rec.id === "string"
+            ? rec.id.trim()
+            : typeof rec.name === "string"
+              ? rec.name.trim()
+              : "";
+        if (!rawId || seen.has(rawId)) continue;
+        seen.add(rawId);
+        const desc = typeof rec.description === "string" ? rec.description.trim() : "";
+        parsed.push(desc ? { id: rawId, label: `${rawId} — ${desc.slice(0, 80)}` } : { id: rawId });
+      }
+      if (parsed.length > 0) {
+        return { models: parsed, source: "live" };
+      }
+      return {
+        models: [...FALLBACK_DECISION_MODELS[options.provider]],
+        source: "fallback",
+        note: "No models returned by /v1/models; showing known defaults.",
+      };
+    } finally {
+      clearTimeout(timer);
+      options.signal?.removeEventListener("abort", onAbort);
+    }
+  } catch (error) {
+    return {
+      models: [...FALLBACK_DECISION_MODELS[options.provider]],
+      source: "fallback",
+      note: `Could not reach ${url} (${error instanceof Error ? error.message : String(error)}); showing known defaults.`,
+    };
+  }
+}
+
 export class HttpDecisionProvider implements DecisionProvider {
   constructor(
     private readonly provider: "openrouter" | "typesafe" | "nace",
@@ -70,11 +211,7 @@ export class HttpDecisionProvider implements DecisionProvider {
     try {
       sent = true;
       const response = await (this.options.fetch ?? fetch)(
-        this.provider === "openrouter"
-          ? "https://openrouter.ai/api/alpha/decisions"
-          : this.provider === "nace"
-            ? "https://console.nace.ai/v1/systemone"
-            : "https://api.typesafe.ai/v1/systemone",
+        decisionSystemOneUrl(this.provider, this.options.baseUrl),
         {
           method: "POST",
           redirect: "error",

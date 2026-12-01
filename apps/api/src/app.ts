@@ -328,6 +328,8 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   const telegramOwnerUserIds = await loadTelegramOwnerUserIds(prisma);
   runtimeEnv.tinyfishApiKey = serviceCredentials.tinyfishApiKey;
   runtimeEnv.naceApiKey = serviceCredentials.naceApiKey;
+  runtimeEnv.typesafeApiKey = serviceCredentials.typesafeApiKey;
+  runtimeEnv.decisionEngine = serviceCredentials.decisionEngine;
   installSecurityEventStore(prisma);
   installAuditEventStore(prisma);
   installToolEventStore(prisma);

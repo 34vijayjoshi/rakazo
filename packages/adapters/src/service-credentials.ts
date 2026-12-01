@@ -1,6 +1,10 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ServiceCredentialKey, StoredServiceCredentials } from "@rakazo/contracts";
-import { parseTelegramOwnerUserIds, SERVICE_CREDENTIAL_KEYS } from "@rakazo/contracts";
+import {
+  DecisionEngineConfigSchema,
+  parseTelegramOwnerUserIds,
+  SERVICE_CREDENTIAL_KEYS,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import type { MessagingEnvironmentValues } from "./messaging-platforms.js";
@@ -22,6 +26,16 @@ export function parseServiceCredentials(plaintext: string): StoredServiceCredent
   for (const key of SERVICE_CREDENTIAL_KEYS) {
     const value = record[key];
     if (typeof value === "string" && value.trim()) credentials[key] = value.trim();
+  }
+  if (
+    record.decisionEngine &&
+    typeof record.decisionEngine === "object" &&
+    !Array.isArray(record.decisionEngine)
+  ) {
+    const parsedEngine = DecisionEngineConfigSchema.partial().safeParse(record.decisionEngine);
+    if (parsedEngine.success && Object.keys(parsedEngine.data).length > 0) {
+      credentials.decisionEngine = parsedEngine.data;
+    }
   }
   return credentials;
 }

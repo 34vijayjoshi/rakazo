@@ -1,3 +1,4 @@
+export * from "./admission-context-pruner.js";
 export * from "./advisory-lock.js";
 export * from "./agent-connections.js";
 export * from "./agent-environment.js";
@@ -78,6 +79,7 @@ export * from "./createos-sandbox.js";
 export * from "./current-time.js";
 export * from "./cursor-cloud-agent.js";
 export * from "./data-retention.js";
+export * from "./decision-browser.js";
 export * from "./decision-models.js";
 export * from "./decision-tools.js";
 export * from "./deployment-model.js";

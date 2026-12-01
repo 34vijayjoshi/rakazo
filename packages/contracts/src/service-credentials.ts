@@ -8,6 +8,7 @@ import { z } from "zod";
 const serviceCredentialKeySchema = z.enum([
   "tinyfishApiKey",
   "naceApiKey",
+  "typesafeApiKey",
   "telegramBotToken",
   "telegramWebhookSecret",
   "whatsappAccessToken",
@@ -21,12 +22,59 @@ export type ServiceCredentialKey = z.infer<typeof serviceCredentialKeySchema>;
 export const SERVICE_CREDENTIAL_KEYS: readonly ServiceCredentialKey[] =
   serviceCredentialKeySchema.options;
 
+export const DecisionEngineModeSchema = z.enum(["off", "jev", "drex", "jev_drex"]);
+export type DecisionEngineMode = z.infer<typeof DecisionEngineModeSchema>;
+
+export const DEFAULT_JEV_BASE_URL = "https://api.typesafe.ai";
+export const DEFAULT_DREX_BASE_URL = "https://console.nace.ai";
+export const DEFAULT_JEV_ENGINE_MODEL = "jev-latest";
+export const DEFAULT_DREX_ENGINE_MODEL = "drex-latest";
+
+export const DecisionEngineConfigSchema = z.object({
+  mode: DecisionEngineModeSchema,
+  jevBaseUrl: z.string().max(1024),
+  jevModel: z.string().max(256),
+  drexBaseUrl: z.string().max(1024),
+  drexModel: z.string().max(256),
+});
+export type DecisionEngineConfig = z.infer<typeof DecisionEngineConfigSchema>;
+
+export const DEFAULT_DECISION_ENGINE_CONFIG: DecisionEngineConfig = {
+  mode: "off",
+  jevBaseUrl: DEFAULT_JEV_BASE_URL,
+  jevModel: DEFAULT_JEV_ENGINE_MODEL,
+  drexBaseUrl: DEFAULT_DREX_BASE_URL,
+  drexModel: DEFAULT_DREX_ENGINE_MODEL,
+};
+
+export const DecisionModelsFetchSchema = z.object({
+  provider: z.enum(["jev", "drex"]),
+  baseUrl: z.string().max(1024).optional(),
+  apiKey: z.string().max(1024).optional(),
+});
+export type DecisionModelsFetch = z.infer<typeof DecisionModelsFetchSchema>;
+
+export const DecisionModelsFetchResultSchema = z.object({
+  models: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string().optional(),
+    }),
+  ),
+  source: z.enum(["live", "fallback"]),
+  note: z.string().optional(),
+});
+export type DecisionModelsFetchResult = z.infer<typeof DecisionModelsFetchResultSchema>;
+
 /** The saved values, as unsealed from the deployment's record. Never exposed over RPC. */
-export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, string>>;
+export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, string>> & {
+  decisionEngine?: Partial<DecisionEngineConfig>;
+};
 
 export const ServiceCredentialsStatusSchema = z.object({
   tinyfishApiKey: z.boolean(),
   naceApiKey: z.boolean(),
+  typesafeApiKey: z.boolean(),
   telegramBotToken: z.boolean(),
   telegramWebhookSecret: z.boolean(),
   whatsappAccessToken: z.boolean(),
@@ -37,15 +85,14 @@ export const ServiceCredentialsStatusSchema = z.object({
   telegramOwnerUserIds: z.array(z.string()),
   /** Whether new accounts are currently admitted, as the signup gate sees it. */
   signupsEnabled: z.boolean(),
+  /** Optional JEV / DREX decision-engine mode, custom base URLs, and selected models (default off). */
+  decisionEngine: DecisionEngineConfigSchema.optional(),
 });
 export type ServiceCredentialsStatus = z.infer<typeof ServiceCredentialsStatusSchema>;
 
 /**
  * Parses the owner Telegram user ID list (comma-separated, as typed in
  * Settings or stored on the deployment record) into clean numeric IDs.
- * Entries that are not plain numbers are dropped rather than rejected, so a
- * damaged stored value can never break the bots: it simply matches nobody
- * it does not parse to.
  */
 export function parseTelegramOwnerUserIds(value: string): string[] {
   const ids: string[] = [];
@@ -62,27 +109,20 @@ const credentialValue = z.string().max(1024);
 export const ServiceCredentialsUpdateSchema = z.object({
   tinyfishApiKey: credentialValue.optional(),
   naceApiKey: credentialValue.optional(),
+  typesafeApiKey: credentialValue.optional(),
   telegramBotToken: credentialValue.optional(),
   telegramWebhookSecret: credentialValue.optional(),
   whatsappAccessToken: credentialValue.optional(),
   whatsappPhoneNumberId: credentialValue.optional(),
   whatsappAppSecret: credentialValue.optional(),
   whatsappVerifyToken: credentialValue.optional(),
-  /**
-   * The owner Telegram user IDs as one comma-separated value. Unlike the
-   * keys above this is not a secret: it is stored in the clear, the status
-   * returns it, and an empty value turns the allowlist off.
-   */
   telegramOwnerUserIds: z
     .string()
     .max(2048)
     .regex(/^[\d,\s]*$/, "Telegram user IDs must be numbers separated by commas")
     .optional(),
-  /**
-   * Allow or close new account creation. Stored on the deployment record in
-   * the clear; once saved it, not the environment, decides who may register.
-   */
   signupsEnabled: z.boolean().optional(),
+  decisionEngine: DecisionEngineConfigSchema.partial().optional(),
 });
 export type ServiceCredentialsUpdate = z.infer<typeof ServiceCredentialsUpdateSchema>;
 

@@ -6,6 +6,7 @@ import type {
   MessagingSurface,
   SecretStore,
 } from "@rakazo/adapter-kit";
+import type { DecisionEngineConfig } from "@rakazo/contracts";
 import { phoneCallSettings, resolveEncryptionKey, uploadSizeFromEnv } from "@rakazo/core";
 import type { PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
@@ -76,6 +77,8 @@ export interface RunRuntimeEnv extends PipedreamEnvironmentValues {
   /** Service keys saved in Settings, resolved by the composition root; the env vars win. */
   tinyfishApiKey?: string | undefined;
   naceApiKey?: string | undefined;
+  typesafeApiKey?: string | undefined;
+  decisionEngine?: Partial<DecisionEngineConfig> | undefined;
 }
 
 /** The worker's reading of the run runtime settings, values and defaults as the worker has them. */
@@ -217,6 +220,7 @@ export function createRunRuntime(
       process.env.NACE_API_KEY ?? "",
       env.tinyfishApiKey ?? "",
       env.naceApiKey ?? "",
+      env.typesafeApiKey ?? "",
     ].filter(Boolean),
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     deploymentModelKey: env.deploymentModelKey,
@@ -229,7 +233,11 @@ export function createRunRuntime(
     inboundEmailDomain: env.inboundEmailDomain,
     messaging: messaging ? createMessagingContextLoader(deps.prisma) : undefined,
     web: createWebProvider(undefined, { tinyfishApiKey: env.tinyfishApiKey }),
-    decisions: createConfiguredDecision(process.env, { naceApiKey: env.naceApiKey }),
+    decisions: createConfiguredDecision(process.env, {
+      naceApiKey: env.naceApiKey,
+      typesafeApiKey: env.typesafeApiKey,
+      decisionEngine: env.decisionEngine,
+    }),
     documents: createConfiguredDocuments(process.env, { naceApiKey: env.naceApiKey }),
   });
   const jobHandlers = createBackgroundJobHandlers({

@@ -1,5 +1,6 @@
 import {
   clearServiceCredentials,
+  fetchDecisionModels,
   getServiceCredentials,
   updateServiceCredentials,
 } from "../service-credentials-config.js";
@@ -17,6 +18,9 @@ export function serviceCredentialsRoutes(ctx: RouterContext) {
       ),
       clear: authed.serviceCredentials.clear.handler(({ context, input }) =>
         clearServiceCredentials(deps, context.actor, input),
+      ),
+      fetchDecisionModels: authed.serviceCredentials.fetchDecisionModels.handler(
+        ({ context, input }) => fetchDecisionModels(deps, context.actor, input),
       ),
     },
   };

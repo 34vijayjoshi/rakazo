@@ -1,18 +1,26 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import {
   DEPLOYMENT_SERVICE_CREDENTIALS_RECORD,
+  fetchDecisionProviderModels,
   loadServiceCredentials,
   loadTelegramOwnerUserIds,
 } from "@rakazo/adapters";
 import type {
   Actor,
+  DecisionEngineConfig,
+  DecisionModelsFetch,
+  DecisionModelsFetchResult,
   ServiceCredentialKey,
   ServiceCredentialsClear,
   ServiceCredentialsStatus,
   ServiceCredentialsUpdate,
   StoredServiceCredentials,
 } from "@rakazo/contracts";
-import { parseTelegramOwnerUserIds, SERVICE_CREDENTIAL_KEYS } from "@rakazo/contracts";
+import {
+  DEFAULT_DECISION_ENGINE_CONFIG,
+  parseTelegramOwnerUserIds,
+  SERVICE_CREDENTIAL_KEYS,
+} from "@rakazo/contracts";
 import { signupPolicyFromEnv } from "@rakazo/core";
 import type { PrismaClient } from "@rakazo/db";
 import { Prisma, runAsSystem, withTransactionRetry } from "@rakazo/db";
@@ -33,6 +41,13 @@ function keyStatusOf(credentials: StoredServiceCredentials): Record<ServiceCrede
 }
 
 /** The full settings view: which keys are set, plus the owner allowlist (not a secret). */
+function decisionEngineOf(credentials: StoredServiceCredentials): DecisionEngineConfig {
+  return {
+    ...DEFAULT_DECISION_ENGINE_CONFIG,
+    ...credentials.decisionEngine,
+  };
+}
+
 async function statusOf(
   deps: ServiceCredentialsConfigDeps,
   credentials: StoredServiceCredentials,
@@ -41,6 +56,7 @@ async function statusOf(
     ...keyStatusOf(credentials),
     telegramOwnerUserIds: await loadTelegramOwnerUserIds(deps.prisma),
     signupsEnabled: await loadSignupsEnabled(deps),
+    ...(credentials.decisionEngine ? { decisionEngine: decisionEngineOf(credentials) } : {}),
   };
 }
 
@@ -81,6 +97,12 @@ export async function updateServiceCredentials(
   for (const key of SERVICE_CREDENTIAL_KEYS) {
     const value = input[key]?.trim();
     if (value) next[key] = value;
+  }
+  if (input.decisionEngine) {
+    next.decisionEngine = {
+      ...decisionEngineOf(current),
+      ...input.decisionEngine,
+    };
   }
   await storeServiceCredentials(deps, actor, next);
   // The allowlist is not a key: it is stored in the clear, and a present
@@ -204,4 +226,23 @@ async function storeServiceCredentials(
     throw error;
   }
   if (replaced && replaced !== stored.ciphertext) await forget(replaced);
+}
+
+export async function fetchDecisionModels(
+  deps: ServiceCredentialsConfigDeps,
+  actor: Actor,
+  input: DecisionModelsFetch,
+): Promise<DecisionModelsFetchResult> {
+  await requireAdmin(deps, actor.userId);
+  const current = await loadServiceCredentials(deps.prisma, deps.secrets);
+  const savedKey = input.provider === "drex" ? current.naceApiKey : current.typesafeApiKey;
+  const savedBaseUrl =
+    input.provider === "drex"
+      ? current.decisionEngine?.drexBaseUrl
+      : current.decisionEngine?.jevBaseUrl;
+  return fetchDecisionProviderModels({
+    provider: input.provider,
+    baseUrl: input.baseUrl?.trim() || savedBaseUrl,
+    apiKey: input.apiKey?.trim() || savedKey,
+  });
 }
