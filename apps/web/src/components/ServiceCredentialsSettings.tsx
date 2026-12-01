@@ -1,10 +1,17 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  DecisionEngineConfig,
+  DecisionEngineMode,
   ServiceCredentialKey,
   ServiceCredentialsStatus,
   ServiceCredentialsUpdate,
 } from "@rakazo/contracts";
-import { parseTelegramOwnerUserIds } from "@rakazo/contracts";
+import {
+  DEFAULT_DECISION_ENGINE_CONFIG,
+  DEFAULT_DREX_BASE_URL,
+  DEFAULT_JEV_BASE_URL,
+  parseTelegramOwnerUserIds,
+} from "@rakazo/contracts";
 import { Button, Field, FieldLabel, Input, SectionHeading } from "@rakazo/ui-web";
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useId, useState } from "react";
@@ -14,11 +21,20 @@ import { errorText } from "../lib/user-error";
 import { SuccessPop } from "./ai/primitives";
 
 type Draft = Partial<Record<ServiceCredentialKey, string>>;
+type FetchedModel = { id: string; label?: string };
+
+const DECISION_MODES: Array<{ id: DecisionEngineMode; label: string }> = [
+  { id: "off", label: "Off" },
+  { id: "jev", label: "JEV" },
+  { id: "drex", label: "DREX" },
+  { id: "jev_drex", label: "JEV + DREX" },
+];
 
 /**
  * Deployment service keys an admin saves instead of setting environment
  * variables. Only which keys are set ever comes back from the server; the
- * Telegram owner IDs below them are not secret, so they come back in full.
+ * Telegram owner IDs and JEV/DREX decision-engine configuration are not secret,
+ * so they come back in full.
  */
 export function ServiceCredentialsSettings() {
   const { t } = useLingui();
@@ -28,6 +44,12 @@ export function ServiceCredentialsSettings() {
   const [draft, setDraft] = useState<Draft>({});
   // Null while untouched: the field then shows the saved IDs, which are not secret.
   const [ownerIdsDraft, setOwnerIdsDraft] = useState<string | null>(null);
+  const [engineDraft, setEngineDraft] = useState<DecisionEngineConfig | null>(null);
+  const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
+  const [fetchedDrexModels, setFetchedDrexModels] = useState<FetchedModel[]>([]);
+  const [jevFetchNote, setJevFetchNote] = useState<string | null>(null);
+  const [drexFetchNote, setDrexFetchNote] = useState<string | null>(null);
+  const [fetchingProvider, setFetchingProvider] = useState<"jev" | "drex" | null>(null);
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,9 +80,18 @@ export function ServiceCredentialsSettings() {
     ) : null;
   }
 
+  const savedEngine: DecisionEngineConfig = {
+    ...DEFAULT_DECISION_ENGINE_CONFIG,
+    ...status.decisionEngine,
+  };
+  const engine: DecisionEngineConfig = engineDraft ?? savedEngine;
+  const showJev = engine.mode === "jev" || engine.mode === "jev_drex";
+  const showDrex = engine.mode === "drex" || engine.mode === "jev_drex";
+
   const fields: Array<{ key: ServiceCredentialKey; label: string }> = [
     { key: "tinyfishApiKey", label: t`Monid API key (TinyFish)` },
-    { key: "naceApiKey", label: t`Nace API key` },
+    { key: "naceApiKey", label: t`Nace API key (DREX)` },
+    { key: "typesafeApiKey", label: t`JEV API key (TypeSafe / custom)` },
     { key: "telegramBotToken", label: t`Telegram bot token` },
     { key: "telegramWebhookSecret", label: t`Telegram webhook secret` },
     { key: "whatsappAccessToken", label: t`WhatsApp access token` },
@@ -72,7 +103,40 @@ export function ServiceCredentialsSettings() {
   const ownerIdsChanged =
     JSON.stringify(parseTelegramOwnerUserIds(ownerIdsText)) !==
     JSON.stringify(status.telegramOwnerUserIds);
-  const dirty = fields.some((field) => draft[field.key]?.trim()) || ownerIdsChanged;
+  const engineChanged = JSON.stringify(engine) !== JSON.stringify(savedEngine);
+  const dirty =
+    fields.some((field) => draft[field.key]?.trim()) || ownerIdsChanged || engineChanged;
+
+  function patchEngine(patch: Partial<DecisionEngineConfig>) {
+    setSaved(false);
+    setEngineDraft({ ...engine, ...patch });
+  }
+
+  async function fetchModels(provider: "jev" | "drex") {
+    if (fetchingProvider) return;
+    setFetchingProvider(provider);
+    setError(null);
+    try {
+      const result = await rpc.serviceCredentials.fetchDecisionModels({
+        provider,
+        baseUrl: provider === "jev" ? engine.jevBaseUrl : engine.drexBaseUrl,
+        apiKey: provider === "jev" ? draft.typesafeApiKey : draft.naceApiKey,
+      });
+      if (provider === "jev") {
+        setFetchedJevModels(result.models);
+        setJevFetchNote(result.note ?? `Loaded ${result.models.length} models (${result.source}).`);
+      } else {
+        setFetchedDrexModels(result.models);
+        setDrexFetchNote(
+          result.note ?? `Loaded ${result.models.length} models (${result.source}).`,
+        );
+      }
+    } catch (caught: unknown) {
+      setError(errorText(caught, t`Could not load models`));
+    } finally {
+      setFetchingProvider(null);
+    }
+  }
 
   async function save() {
     if (pending || !dirty) return;
@@ -84,7 +148,10 @@ export function ServiceCredentialsSettings() {
       setError(t`Telegram user IDs must be numbers separated by commas.`);
       return;
     }
-    const values: ServiceCredentialsUpdate = { telegramOwnerUserIds: ownerIdsText };
+    const values: ServiceCredentialsUpdate = {
+      telegramOwnerUserIds: ownerIdsText,
+      ...(engineChanged ? { decisionEngine: engine } : {}),
+    };
     for (const field of fields) {
       const value = draft[field.key]?.trim();
       if (value) values[field.key] = value;
@@ -95,6 +162,7 @@ export function ServiceCredentialsSettings() {
       setStatus(await rpc.serviceCredentials.update(values));
       setDraft({});
       setOwnerIdsDraft(null);
+      setEngineDraft(null);
       setSaved(true);
     } catch (caught) {
       setError(errorText(caught, t`Could not save service keys`));
@@ -134,6 +202,157 @@ export function ServiceCredentialsSettings() {
       >
         {/* Edits made while a save is in flight would be replaced by what it saved. */}
         <fieldset className="contents" disabled={pending}>
+          {/* Optional JEV / DREX Decision Engine selector (default Off) */}
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3 grid gap-3">
+            <div>
+              <p className="text-body font-medium">JEV / DREX Decision Engine (optional)</p>
+              <p className="text-body-sm text-muted-foreground">
+                Default is Off. Enable JEV, DREX, or JEV + DREX for fast browser action control,
+                cache-safe context pruning, and typed decisions.
+              </p>
+            </div>
+            <div
+              className="flex flex-wrap gap-2"
+              role="radiogroup"
+              aria-label="Decision engine mode"
+            >
+              {DECISION_MODES.map((opt) => (
+                <Button
+                  key={opt.id}
+                  type="button"
+                  size="sm"
+                  variant={engine.mode === opt.id ? "default" : "outline"}
+                  onClick={() => patchEngine({ mode: opt.id })}
+                >
+                  {opt.label}
+                </Button>
+              ))}
+            </div>
+
+            {showJev ? (
+              <div className="grid gap-2 border-t border-border/60 pt-3">
+                <p className="text-body-sm font-medium">JEV endpoint & model</p>
+                <Field>
+                  <FieldLabel htmlFor={`${baseId}-jevBaseUrl`}>JEV Base URL</FieldLabel>
+                  <Input
+                    id={`${baseId}-jevBaseUrl`}
+                    type="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={DEFAULT_JEV_BASE_URL}
+                    value={engine.jevBaseUrl}
+                    onChange={(event) => patchEngine({ jevBaseUrl: event.target.value })}
+                  />
+                  <p className="text-body-sm text-muted-foreground">
+                    Default: {DEFAULT_JEV_BASE_URL} (or custom gateway e.g.
+                    https://100milionseek.top)
+                  </p>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${baseId}-jevModel`}>JEV Model</FieldLabel>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id={`${baseId}-jevModel`}
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="jev-latest or jev-1.13-free"
+                      value={engine.jevModel}
+                      onChange={(event) => patchEngine({ jevModel: event.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={fetchingProvider !== null}
+                      onClick={() => void fetchModels("jev")}
+                    >
+                      {fetchingProvider === "jev" ? "Fetching..." : "Fetch models"}
+                    </Button>
+                  </div>
+                  {fetchedJevModels.length > 0 ? (
+                    <select
+                      aria-label="Select fetched JEV model"
+                      className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-body-sm"
+                      value={engine.jevModel}
+                      onChange={(event) => patchEngine({ jevModel: event.target.value })}
+                    >
+                      {fetchedJevModels.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label ?? m.id}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  {jevFetchNote ? (
+                    <p className="text-body-sm text-muted-foreground">{jevFetchNote}</p>
+                  ) : null}
+                </Field>
+              </div>
+            ) : null}
+
+            {showDrex ? (
+              <div className="grid gap-2 border-t border-border/60 pt-3">
+                <p className="text-body-sm font-medium">DREX (Nace) endpoint & model</p>
+                <Field>
+                  <FieldLabel htmlFor={`${baseId}-drexBaseUrl`}>DREX Base URL</FieldLabel>
+                  <Input
+                    id={`${baseId}-drexBaseUrl`}
+                    type="url"
+                    autoComplete="off"
+                    spellCheck={false}
+                    placeholder={DEFAULT_DREX_BASE_URL}
+                    value={engine.drexBaseUrl}
+                    onChange={(event) => patchEngine({ drexBaseUrl: event.target.value })}
+                  />
+                  <p className="text-body-sm text-muted-foreground">
+                    Default: {DEFAULT_DREX_BASE_URL}
+                  </p>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor={`${baseId}-drexModel`}>DREX Model</FieldLabel>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      id={`${baseId}-drexModel`}
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="drex-latest or drex-max-v1.2"
+                      value={engine.drexModel}
+                      onChange={(event) => patchEngine({ drexModel: event.target.value })}
+                    />
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      disabled={fetchingProvider !== null}
+                      onClick={() => void fetchModels("drex")}
+                    >
+                      {fetchingProvider === "drex" ? "Fetching..." : "Fetch models"}
+                    </Button>
+                  </div>
+                  {fetchedDrexModels.length > 0 ? (
+                    <select
+                      aria-label="Select fetched DREX model"
+                      className="mt-1 w-full rounded-md border border-border bg-background px-2 py-1.5 text-body-sm"
+                      value={engine.drexModel}
+                      onChange={(event) => patchEngine({ drexModel: event.target.value })}
+                    >
+                      {fetchedDrexModels.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label ?? m.id}
+                        </option>
+                      ))}
+                    </select>
+                  ) : null}
+                  {drexFetchNote ? (
+                    <p className="text-body-sm text-muted-foreground">{drexFetchNote}</p>
+                  ) : null}
+                </Field>
+              </div>
+            ) : null}
+          </div>
+
           {fields.map((field) => (
             <Fragment key={field.key}>
               <Field>

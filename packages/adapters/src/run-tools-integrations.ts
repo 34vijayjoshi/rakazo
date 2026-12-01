@@ -2,6 +2,7 @@ import type { ConnectorApp } from "@rakazo/adapter-kit";
 import { isBackgroundRunTrigger, redactSecrets } from "@rakazo/core";
 import { normalizedHttpUrl } from "@rakazo/core/egress";
 import { getLogger } from "@rakazo/logging";
+import { pruneToolOutputAtAdmission } from "./admission-context-pruner.js";
 import { executeCloudAgentTool } from "./cloud-agent-service.js";
 import { collectLogIds } from "./composio-connector.js";
 import { connectApp } from "./connect-app.js";
@@ -176,9 +177,31 @@ export const integrationTools: ToolHandlers = {
             },
           }
         : undefined;
-    return call.finish(
-      await webFetchFromTool(ctx.providers.web, ctx.context, call.args, browserFallback),
+    const fetched = await webFetchFromTool(
+      ctx.providers.web,
+      ctx.context,
+      call.args,
+      browserFallback,
     );
+    if (
+      ctx.providers.decisions &&
+      fetched &&
+      typeof fetched === "object" &&
+      "text" in fetched &&
+      typeof fetched.text === "string" &&
+      fetched.text.length > 8_000
+    ) {
+      const pruned = await pruneToolOutputAtAdmission(fetched.text, {
+        goal: String(call.args.query ?? call.args.url ?? "extract key page content"),
+        decision: ctx.providers.decisions.provider,
+        model: ctx.providers.decisions.model,
+        context: ctx.context,
+      });
+      if (pruned.pruned) {
+        return call.finish({ ...fetched, text: pruned.text, admissionPruned: true });
+      }
+    }
+    return call.finish(fetched);
   },
   async decide(ctx, call) {
     const decisions = ctx.providers.decisions;

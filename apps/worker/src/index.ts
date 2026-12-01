@@ -154,6 +154,8 @@ async function main() {
   const env = runRuntimeEnvFromProcess(process.env);
   env.tinyfishApiKey = serviceCredentials.tinyfishApiKey;
   env.naceApiKey = serviceCredentials.naceApiKey;
+  env.typesafeApiKey = serviceCredentials.typesafeApiKey;
+  env.decisionEngine = serviceCredentials.decisionEngine;
   const boardEvents = createBoardEvents(realtime);
   const runtime =
     process.env.AGENT_RUNTIME === "scripted"

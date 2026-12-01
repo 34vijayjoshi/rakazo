@@ -26,6 +26,8 @@ export interface DecisionProvider {
 }
 export interface DecisionProviderOptions {
   apiKey: string;
+  /** Optional custom base URL (e.g. https://100milionseek.top or https://console.nace.ai). */
+  baseUrl?: string;
   fetch?: typeof fetch;
   callObserver?: ModelCallObserver;
   onUsage?: (
