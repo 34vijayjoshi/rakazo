@@ -87,22 +87,39 @@ export async function fetchMyApifyActors(
   if (!token) throw new Error("Apify API token is required.");
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 200);
   const fetchFn = options.fetchFn ?? fetch;
-  const res = await fetchFn(`${APIFY_API_BASE}/acts?my=true&limit=${limit}`, {
-    method: "GET",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      Accept: "application/json",
-    },
-    signal: options.signal ?? AbortSignal.timeout(20_000),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Apify API error (${res.status}): ${body.slice(0, 300) || res.statusText}`);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    Accept: "application/json",
+  };
+  const signal = options.signal ?? AbortSignal.timeout(20_000);
+
+  // Fetch /v2/users/me in parallel so we filter /v2/acts?my=true strictly to actors OWNED
+  // by this user (excluding third-party Store actors they merely ran in the past).
+  const [meRes, actsRes] = await Promise.all([
+    fetchFn(`${APIFY_API_BASE}/users/me`, { method: "GET", headers, signal }).catch(() => null),
+    fetchFn(`${APIFY_API_BASE}/acts?my=true&limit=${limit}`, { method: "GET", headers, signal }),
+  ]);
+  if (!actsRes.ok) {
+    const body = await actsRes.text().catch(() => "");
+    throw new Error(
+      `Apify API error (${actsRes.status}): ${body.slice(0, 300) || actsRes.statusText}`,
+    );
   }
-  const payload = (await res.json()) as {
+  let ownerId: string | undefined;
+  let ownerUsername: string | undefined;
+  if (meRes?.ok) {
+    const mePayload = (await meRes.json().catch(() => null)) as {
+      data?: { id?: string; username?: string };
+    } | null;
+    ownerId = mePayload?.data?.id?.trim() || undefined;
+    ownerUsername = mePayload?.data?.username?.trim().toLowerCase() || undefined;
+  }
+
+  const payload = (await actsRes.json()) as {
     data?: {
       items?: Array<{
         id?: string;
+        userId?: string;
         name?: string;
         username?: string;
         title?: string;
@@ -112,9 +129,12 @@ export async function fetchMyApifyActors(
   };
   const items = payload.data?.items ?? [];
   return items
-    .filter((item): item is typeof item & { id: string; name: string } =>
-      Boolean(item.id && item.name),
-    )
+    .filter((item): item is typeof item & { id: string; name: string } => {
+      if (!item.id || !item.name) return false;
+      if (ownerId && item.userId) return item.userId === ownerId;
+      if (ownerUsername && item.username) return item.username.toLowerCase() === ownerUsername;
+      return true;
+    })
     .map((item) => ({
       id: item.id,
       name: item.name,
