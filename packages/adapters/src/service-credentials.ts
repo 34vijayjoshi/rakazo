@@ -1,6 +1,7 @@
 import type { SecretStore } from "@rakazo/adapter-kit";
 import type { ServiceCredentialKey, StoredServiceCredentials } from "@rakazo/contracts";
 import {
+  ApifyActorSummarySchema,
   CodeModeSchema,
   DecisionEngineConfigSchema,
   parseTelegramOwnerUserIds,
@@ -50,6 +51,12 @@ export function parseServiceCredentials(plaintext: string): StoredServiceCredent
   }
   if (typeof record.autoStopBrowserEnabled === "boolean") {
     credentials.autoStopBrowserEnabled = record.autoStopBrowserEnabled;
+  }
+  if (Array.isArray(record.apifyActors)) {
+    credentials.apifyActors = record.apifyActors
+      .map((item) => ApifyActorSummarySchema.safeParse(item))
+      .filter((r) => r.success)
+      .map((r) => r.data);
   }
   if (
     record.decisionEngine &&

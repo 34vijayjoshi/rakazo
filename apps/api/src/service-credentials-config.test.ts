@@ -17,6 +17,7 @@ const EMPTY_STATUS = {
   tinyfishApiKey: false,
   naceApiKey: false,
   typesafeApiKey: false,
+  apifyApiKey: false,
   telegramBotToken: false,
   telegramWebhookSecret: false,
   whatsappAccessToken: false,

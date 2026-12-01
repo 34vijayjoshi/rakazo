@@ -1,5 +1,6 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import type {
+  ApifyActorSummary,
   CodeMode,
   DecisionEngineConfig,
   DecisionEngineMode,
@@ -52,6 +53,9 @@ export function ServiceCredentialsSettings() {
   const [toolLimitInput, setToolLimitInput] = useState<string | null>(null);
   const [codeModeDraft, setCodeModeDraft] = useState<CodeMode | null>(null);
   const [autoStopBrowserDraft, setAutoStopBrowserDraft] = useState<boolean | null>(null);
+  const [apifyActorsDraft, setApifyActorsDraft] = useState<ApifyActorSummary[] | null>(null);
+  const [apifyFetchNote, setApifyFetchNote] = useState<string | null>(null);
+  const [fetchingApifyActors, setFetchingApifyActors] = useState(false);
   const [fetchedJevModels, setFetchedJevModels] = useState<FetchedModel[]>([]);
   const [fetchedDrexModels, setFetchedDrexModels] = useState<FetchedModel[]>([]);
   const [jevFetchNote, setJevFetchNote] = useState<string | null>(null);
@@ -105,6 +109,9 @@ export function ServiceCredentialsSettings() {
   const savedAutoStopBrowser = status.autoStopBrowserEnabled ?? true;
   const autoStopBrowser = autoStopBrowserDraft ?? savedAutoStopBrowser;
   const autoStopBrowserChanged = autoStopBrowser !== savedAutoStopBrowser;
+  const savedApifyActors: ApifyActorSummary[] = status.apifyActors ?? [];
+  const apifyActors: ApifyActorSummary[] = apifyActorsDraft ?? savedApifyActors;
+  const apifyActorsChanged = JSON.stringify(apifyActors) !== JSON.stringify(savedApifyActors);
   const showJev = engine.mode === "jev" || engine.mode === "jev_drex";
   const showDrex = engine.mode === "drex" || engine.mode === "jev_drex";
 
@@ -112,6 +119,7 @@ export function ServiceCredentialsSettings() {
     { key: "tinyfishApiKey", label: t`Monid API key (TinyFish)` },
     { key: "naceApiKey", label: t`Nace API key (DREX)` },
     { key: "typesafeApiKey", label: t`JEV API key (TypeSafe / custom)` },
+    { key: "apifyApiKey", label: t`Apify API token` },
     { key: "telegramBotToken", label: t`Telegram bot token` },
     { key: "telegramWebhookSecret", label: t`Telegram webhook secret` },
     { key: "whatsappAccessToken", label: t`WhatsApp access token` },
@@ -131,7 +139,8 @@ export function ServiceCredentialsSettings() {
     monidEnabledChanged ||
     toolLimitChanged ||
     codeModeChanged ||
-    autoStopBrowserChanged;
+    autoStopBrowserChanged ||
+    apifyActorsChanged;
 
   function patchEngine(patch: Partial<DecisionEngineConfig>) {
     setSaved(false);
@@ -164,6 +173,27 @@ export function ServiceCredentialsSettings() {
     }
   }
 
+  async function loadMyApifyActors() {
+    if (fetchingApifyActors) return;
+    setFetchingApifyActors(true);
+    setError(null);
+    setApifyFetchNote(null);
+    try {
+      const result = await rpc.serviceCredentials.fetchApifyActors({
+        apiKey: draft.apifyApiKey?.trim() || undefined,
+      });
+      setApifyActorsDraft(result.actors);
+      setApifyFetchNote(
+        result.note ?? `Loaded ${result.actors.length} actors from your Apify account.`,
+      );
+      setSaved(false);
+    } catch (caught: unknown) {
+      setError(errorText(caught, t`Could not load Apify actors`));
+    } finally {
+      setFetchingApifyActors(false);
+    }
+  }
+
   async function save() {
     if (pending || !dirty) return;
     const entries = ownerIdsText
@@ -180,6 +210,7 @@ export function ServiceCredentialsSettings() {
       ...(toolLimitChanged ? { maxToolCallsPerTurn: toolLimit } : {}),
       ...(codeModeChanged ? { codeMode } : {}),
       ...(autoStopBrowserChanged ? { autoStopBrowserEnabled: autoStopBrowser } : {}),
+      ...(apifyActorsChanged ? { apifyActors } : {}),
       ...(engineChanged ? { decisionEngine: engine } : {}),
     };
     for (const field of fields) {
@@ -198,6 +229,7 @@ export function ServiceCredentialsSettings() {
       setToolLimitInput(null);
       setCodeModeDraft(null);
       setAutoStopBrowserDraft(null);
+      setApifyActorsDraft(null);
       setSaved(true);
     } catch (caught) {
       setError(errorText(caught, t`Could not save service keys`));
@@ -380,6 +412,53 @@ export function ServiceCredentialsSettings() {
                 Off
               </Button>
             </div>
+          </div>
+
+          {/* Apify Actors integration */}
+          <div className="rounded-lg border border-border/80 bg-muted/30 p-3 grid gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-body font-medium">
+                  Apify Actors (Web, Reddit, X &amp; Scraping)
+                </p>
+                <p className="text-body-sm text-muted-foreground">
+                  {status.apifyApiKey || draft.apifyApiKey?.trim()
+                    ? apifyActors.length > 0
+                      ? `${apifyActors.length} personal actor${apifyActors.length === 1 ? "" : "s"} loaded — agents can run your actors or any Apify Store actor.`
+                      : "Apify token ready — click Load my actors to pull your created actors."
+                    : "Add your Apify API token below, then load your personal actors for agents to use."}
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={
+                  fetchingApifyActors || (!status.apifyApiKey && !draft.apifyApiKey?.trim())
+                }
+                onClick={() => void loadMyApifyActors()}
+              >
+                {fetchingApifyActors ? "Loading…" : "Load my actors"}
+              </Button>
+            </div>
+            {apifyFetchNote ? (
+              <p className="text-body-sm text-muted-foreground">{apifyFetchNote}</p>
+            ) : null}
+            {apifyActors.length > 0 ? (
+              <div className="max-h-40 overflow-y-auto rounded border border-border/60 bg-background/60 p-2 grid gap-1">
+                {apifyActors.map((actor) => (
+                  <div
+                    key={actor.id}
+                    className="text-body-sm flex items-baseline justify-between gap-2"
+                  >
+                    <span className="font-medium truncate">{actor.title || actor.fullName}</span>
+                    <span className="text-xs text-muted-foreground shrink-0 font-mono">
+                      {actor.fullName}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
           </div>
 
           {/* Monid Web Search & Fetch On/Off toggle */}

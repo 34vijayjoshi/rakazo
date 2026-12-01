@@ -74,3 +74,24 @@ Inspired by Cloudflare's `cloudflare/agents` Code Mode architecture, Rakazo now 
   - **Native Mode (`mode: "native"`)**: Runs `ocr review --format json` / `ocr scan --format json` when `@alibaba-group/open-code-review` is installed.
 - **Built-in Agent Skills**: Added **Open Code Review** and **Open Code Review Delegate** to `packages/adapters/src/builtin-skills.ts`.
 - **Optional GitHub Actions PR Reviewer**: Added `.github/workflows/open-code-review.yml`, gated on `secrets.OCR_API_KEY` so PR CI skips cleanly when unset and runs `alibaba/open-code-review@main` automatically when configured.
+
+---
+
+## 10. Performance Optimization (Model Settings, Website, Postgres), Apify Integration & Camoufox Cleanup
+
+### 10.1 Root-Cause Speed Fixes
+
+- **Model Settings (`Main model`) speedup (`apps/api/src/routes/context.ts`)**: Added in-flight promise coalescing plus a bounded 15-second per-user/space TTL cache (with explicit invalidation hook `invalidateChatCatalog`) around `chatCatalog`. Opening Model Settings previously triggered 4–6 simultaneous uncached `catalogForSpace` passes (each querying Postgres, decrypting secrets via Vault, and probing upstream provider catalogs); concurrent calls now share a single pass.
+- **Website load speedup (`apps/web/vite.config.ts`)**: Added gzip compression (cached in-memory up to 128 entries via Node `zlib.gzipSync`) and `Cache-Control: public, max-age=31536000, immutable` on content-hashed `/assets/*` in the production preview server — cutting the main JS bundle transfer from ~845 KB uncompressed to ~200 KB and eliminating `no-cache` revalidations on repeat loads.
+- **PostgreSQL SSD tuning (InstaBox `rakazo-postgres-1`)**: Tuned `random_page_cost = 1.1`, `work_mem = 16MB`, `effective_cache_size = 1GB`, `maintenance_work_mem = 128MB`, `shared_buffers = 256MB`, and `effective_io_concurrency = 200`, followed by `VACUUM ANALYZE`.
+
+### 10.2 Apify Integration (`apifyApiKey`, Load My Actors, Tools & Skill)
+
+- **Settings & RPC**: Added `apifyApiKey` and `apifyActors` across `packages/contracts/src/service-credentials.ts`, `packages/contracts/src/rpc.ts`, `packages/adapters/src/service-credentials.ts`, `apps/api/src/service-credentials-config.ts`, `apps/api/src/routes/service-credentials.ts`, and `packages/testkit/src/authorization.test.ts`. Added **Apify API token** + **Load my actors** button (`serviceCredentials.fetchApifyActors`) in **Settings → Organization → Service keys**.
+- **Built-in Apify Tools (`packages/adapters/src/apify-tools.ts`)**: Added `apify_list_actors`, `apify_run_actor` (sync run + dataset items with `maxItems`/`timeoutSecs` caps and `username/actor` → `username~actor` normalization), and `apify_get_dataset`, wired into `executor.ts` and `code_mode` whenever an Apify token is configured.
+- **Built-in Agent Skill**: Added **Apify Actors** to `packages/adapters/src/builtin-skills.ts`.
+
+### 10.3 Camoufox Removal & `aicontrol-browser` Update (InstaBox)
+
+- Removed all Camoufox clones and browser caches from InstaBox (~1.4 GB freed; `/data` dropped to 56% / 8.8 GB free).
+- Updated `/data/workspace/aicontrol-browser` to `gogibeta/aicontrol-browser@9f936d9` (low-RAM Gecko prefs + slim dependencies) and restarted cleanly on port `9377`.

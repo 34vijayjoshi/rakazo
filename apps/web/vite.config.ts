@@ -1,11 +1,12 @@
 import { randomUUID, timingSafeEqual } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import type { ClientRequest, IncomingMessage, ServerResponse } from "node:http";
 import http from "node:http";
 import https from "node:https";
 import net from "node:net";
 import path from "node:path";
 import tls from "node:tls";
+import { gzipSync } from "node:zlib";
 import { lingui } from "@lingui/vite-plugin";
 import type { DesktopStackProbeResponse } from "@rakazo/contracts";
 import { buildIdAt } from "@rakazo/contracts/client-build";
@@ -605,6 +606,76 @@ export default defineConfig(({ command, mode }) => {
         },
         configurePreviewServer(server) {
           server.middlewares.use(sharedPageHeaders);
+        },
+      },
+      {
+        name: "rakazo-asset-compression-and-cache",
+        configurePreviewServer({ config, middlewares }) {
+          const outDir = path.resolve(config.root, config.build.outDir);
+          const assetsPrefix = `${config.base}${config.build.assetsDir}/`;
+          const gzipCache = new Map<
+            string,
+            { body: Buffer; contentType: string; mtimeMs: number }
+          >();
+          const CONTENT_TYPES: Record<string, string> = {
+            ".js": "text/javascript; charset=utf-8",
+            ".mjs": "text/javascript; charset=utf-8",
+            ".css": "text/css; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".json": "application/json; charset=utf-8",
+            ".html": "text/html; charset=utf-8",
+          };
+          middlewares.use((req, res, next) => {
+            if (req.method !== "GET" && req.method !== "HEAD") {
+              next();
+              return;
+            }
+            const pathname = req.url?.split("?", 1)[0] ?? "/";
+            if (!pathname.startsWith(assetsPrefix)) {
+              next();
+              return;
+            }
+            // Content-hashed Vite assets are safe to cache immutably.
+            res.setHeader("cache-control", "public, max-age=31536000, immutable");
+            const ext = path.extname(pathname).toLowerCase();
+            const contentType = CONTENT_TYPES[ext];
+            const acceptEncoding = String(req.headers["accept-encoding"] ?? "");
+            if (!contentType || !acceptEncoding.includes("gzip")) {
+              next();
+              return;
+            }
+            const rel = pathname.slice(config.base.length).replace(/^\/+/, "");
+            const fullPath = path.resolve(outDir, rel);
+            if (!fullPath.startsWith(outDir + path.sep) || !existsSync(fullPath)) {
+              next();
+              return;
+            }
+            try {
+              const stat = statSync(fullPath);
+              if (!stat.isFile() || stat.size < 1024 || stat.size > 10 * 1024 * 1024) {
+                next();
+                return;
+              }
+              let entry = gzipCache.get(fullPath);
+              if (!entry || entry.mtimeMs !== stat.mtimeMs) {
+                const compressed = gzipSync(readFileSync(fullPath), { level: 6 });
+                if (gzipCache.size >= 128) {
+                  const oldest = gzipCache.keys().next().value;
+                  if (oldest !== undefined) gzipCache.delete(oldest);
+                }
+                entry = { body: compressed, contentType, mtimeMs: stat.mtimeMs };
+                gzipCache.set(fullPath, entry);
+              }
+              res.statusCode = 200;
+              res.setHeader("content-type", entry.contentType);
+              res.setHeader("content-encoding", "gzip");
+              res.setHeader("vary", "Accept-Encoding");
+              res.setHeader("content-length", String(entry.body.byteLength));
+              res.end(req.method === "HEAD" ? undefined : entry.body);
+            } catch {
+              next();
+            }
+          });
         },
       },
       {
