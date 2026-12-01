@@ -304,6 +304,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["models/role"],
       ["models/setRole"],
       ["models/backups"],
+      ["models/autoFailover"],
+      ["models/setAutoFailover", { enabled: true }],
       ["models/setBackups"],
       ["models/probeOpenAiCompatible"],
       ["models/probeCatalog"],
