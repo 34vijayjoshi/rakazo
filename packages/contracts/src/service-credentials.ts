@@ -83,6 +83,8 @@ export type ApifyActorSummary = z.infer<typeof ApifyActorSummarySchema>;
 
 export const ApifyActorsFetchSchema = z.object({
   apiKey: z.string().max(1024).optional(),
+  /** Optional Apify profile URL, actor URL, @username, or username/actor-name to load another user's public actors or a specific actor. */
+  source: z.string().max(1024).optional(),
 });
 export type ApifyActorsFetch = z.infer<typeof ApifyActorsFetchSchema>;
 

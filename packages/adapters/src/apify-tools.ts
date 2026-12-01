@@ -19,6 +19,51 @@ export interface ApifyActorSummary {
 /**
  * Apify REST API v2 requires `username~actor-name` in path segments rather than `username/actor-name`.
  */
+export type ParsedApifyTarget =
+  | { kind: "mine" }
+  | { kind: "user"; username: string }
+  | { kind: "actor"; actorId: string };
+
+/**
+ * Parses an Apify profile URL, actor URL, console actor URL, `@username`, or `username/actor-name`.
+ */
+export function parseApifyTarget(rawInput?: string): ParsedApifyTarget {
+  const trimmed = (rawInput ?? "").trim();
+  if (!trimmed) return { kind: "mine" };
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      const segments = parsed.pathname.split("/").filter(Boolean);
+      if (host.includes("console.apify.com") && segments[0] === "actors" && segments[1]) {
+        return { kind: "actor", actorId: normalizeApifyActorId(segments[1]) };
+      }
+      if (segments[0] === "store") {
+        const userParam = parsed.searchParams.get("username")?.trim();
+        if (userParam) return { kind: "user", username: userParam.replace(/^@/, "") };
+      }
+      if (segments.length >= 2 && segments[0] && segments[1]) {
+        const first = segments[0].replace(/^@/, "");
+        const second = segments[1];
+        if (!["store", "pricing", "docs", "blog", "partners"].includes(first.toLowerCase())) {
+          return { kind: "actor", actorId: `${first}~${second}` };
+        }
+      }
+      if (segments.length === 1 && segments[0]) {
+        return { kind: "user", username: segments[0].replace(/^@/, "") };
+      }
+    } catch {
+      // Fall through to plain-text parsing
+    }
+  }
+
+  if (trimmed.includes("/") || trimmed.includes("~")) {
+    return { kind: "actor", actorId: normalizeApifyActorId(trimmed.replace(/^@/, "")) };
+  }
+  return { kind: "user", username: trimmed.replace(/^@/, "") };
+}
+
 export function normalizeApifyActorId(actorId: string): string {
   const trimmed = actorId.trim();
   if (!trimmed) return "";
@@ -80,6 +125,101 @@ export async function fetchMyApifyActors(
     }));
 }
 
+function mapApifyActorItem(item: {
+  id?: string;
+  name?: string;
+  username?: string;
+  title?: string;
+  description?: string;
+}): ApifyActorSummary | null {
+  if (!item.id || !item.name) return null;
+  return {
+    id: item.id,
+    name: item.name,
+    ...(item.username ? { username: item.username } : {}),
+    fullName: item.username ? `${item.username}/${item.name}` : item.name,
+    ...(item.title ? { title: item.title } : {}),
+    ...(item.description ? { description: item.description.slice(0, 280) } : {}),
+  };
+}
+
+/**
+ * Loads actors either from the authenticated user's own account (`source` omitted),
+ * from another user's public Apify profile URL / username, or from a direct actor URL / `username/actor`.
+ */
+export async function fetchApifyActorsFromSource(
+  apiKey: string,
+  source?: string,
+  options: { limit?: number; fetchFn?: typeof fetch; signal?: AbortSignal } = {},
+): Promise<{ actors: ApifyActorSummary[]; target: ParsedApifyTarget }> {
+  const target = parseApifyTarget(source);
+  if (target.kind === "mine") {
+    const actors = await fetchMyApifyActors(apiKey, options);
+    return { actors, target };
+  }
+
+  const token = apiKey.trim();
+  const fetchFn = options.fetchFn ?? fetch;
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  if (target.kind === "actor") {
+    const res = await fetchFn(`${APIFY_API_BASE}/acts/${encodeURIComponent(target.actorId)}`, {
+      method: "GET",
+      headers,
+      signal: options.signal ?? AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(
+        `Apify actor lookup failed (${res.status}): ${body.slice(0, 300) || res.statusText}`,
+      );
+    }
+    const payload = (await res.json()) as {
+      data?: {
+        id?: string;
+        name?: string;
+        username?: string;
+        title?: string;
+        description?: string;
+      };
+    };
+    const mapped = payload.data ? mapApifyActorItem(payload.data) : null;
+    return { actors: mapped ? [mapped] : [], target };
+  }
+
+  const limit = Math.min(Math.max(options.limit ?? 100, 1), 200);
+  const url = new URL(`${APIFY_API_BASE}/store`);
+  url.searchParams.set("username", target.username);
+  url.searchParams.set("limit", String(limit));
+  const res = await fetchFn(url.toString(), {
+    method: "GET",
+    headers,
+    signal: options.signal ?? AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(
+      `Apify user lookup failed (${res.status}): ${body.slice(0, 300) || res.statusText}`,
+    );
+  }
+  const payload = (await res.json()) as {
+    data?: {
+      items?: Array<{
+        id?: string;
+        name?: string;
+        username?: string;
+        title?: string;
+        description?: string;
+      }>;
+    };
+  };
+  const actors = (payload.data?.items ?? [])
+    .map(mapApifyActorItem)
+    .filter((item): item is ApifyActorSummary => item !== null);
+  return { actors, target };
+}
+
 export async function runApifyTool(
   toolName: string,
   args: Record<string, unknown>,
@@ -97,11 +237,38 @@ export async function runApifyTool(
   const fetchFn = options.fetchFn ?? fetch;
 
   if (toolName === APIFY_LIST_ACTORS_TOOL_NAME) {
+    const source =
+      typeof args.url === "string" && args.url.trim()
+        ? args.url.trim()
+        : typeof args.username === "string" && args.username.trim()
+          ? args.username.trim()
+          : "";
     const scope = args.scope === "store" ? "store" : "mine";
     const query = typeof args.query === "string" ? args.query.trim() : "";
     const limit =
       typeof args.limit === "number" ? Math.min(Math.max(Math.trunc(args.limit), 1), 100) : 50;
     try {
+      if (source) {
+        const { actors, target } = await fetchApifyActorsFromSource(token, source, {
+          limit,
+          fetchFn,
+          signal: options.signal,
+        });
+        const filtered = query
+          ? actors.filter((a) =>
+              `${a.fullName} ${a.title ?? ""} ${a.description ?? ""}`
+                .toLowerCase()
+                .includes(query.toLowerCase()),
+            )
+          : actors;
+        return truncateJsonPayload({
+          ok: true,
+          scope: target.kind,
+          source,
+          count: filtered.length,
+          actors: filtered,
+        });
+      }
       if (scope === "mine") {
         const actors = await fetchMyApifyActors(token, { limit, fetchFn, signal: options.signal });
         const filtered = query
@@ -290,6 +457,15 @@ export function buildApifyTools(savedActors?: readonly ApifyActorSummary[]): Con
             type: "string",
             enum: ["mine", "store"],
             description: "List 'mine' (user's created actors, default) or search 'store'.",
+          },
+          url: {
+            type: "string",
+            description:
+              "Optional Apify profile URL or actor URL (e.g. 'https://apify.com/apify' or 'https://apify.com/apify/rag-web-browser') to load another user's public actors.",
+          },
+          username: {
+            type: "string",
+            description: "Optional Apify username to list all of that user's public actors.",
           },
           query: { type: "string", description: "Optional search/filter keyword." },
           limit: {
