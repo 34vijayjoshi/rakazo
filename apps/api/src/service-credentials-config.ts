@@ -1,3 +1,4 @@
+import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import {
   DEPLOYMENT_SERVICE_CREDENTIALS_RECORD,
@@ -300,12 +301,12 @@ export async function setModelAutoFailover(
 }
 
 export async function fetchApifyActors(
-  deps: RouterDeps,
+  deps: ServiceCredentialsConfigDeps,
   actor: Actor,
   input: ApifyActorsFetch,
 ): Promise<ApifyActorsFetchResult> {
-  await assertAdmin(deps, actor);
-  const current = await readStored(deps);
+  await requireAdmin(deps, actor.userId);
+  const current = await loadServiceCredentials(deps.prisma, deps.secrets);
   const token = (input.apiKey?.trim() || current.apifyApiKey || "").trim();
   if (!token) {
     throw new ORPCError("BAD_REQUEST", {
