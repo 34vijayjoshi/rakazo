@@ -452,7 +452,7 @@ export function ServiceCredentialsSettings() {
                     className="text-body-sm flex items-baseline justify-between gap-2"
                   >
                     <span className="font-medium truncate">{actor.title || actor.fullName}</span>
-                    <span className="text-xs text-muted-foreground shrink-0 font-mono">
+                    <span className="text-body-sm text-muted-foreground shrink-0 font-mono">
                       {actor.fullName}
                     </span>
                   </div>
