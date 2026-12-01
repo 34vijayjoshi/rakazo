@@ -96,7 +96,7 @@ const FALLBACK_AGENT_TOOL_NAME = "connector_tool";
  * the shape checks never match — still stops at a bounded cost. 0 turns the fuse
  * off for an operator who wants no bound at all.
  */
-export const DEFAULT_MAX_TOOL_CALLS_PER_TURN = 60;
+export const DEFAULT_MAX_TOOL_CALLS_PER_TURN = 250;
 
 export function maxToolCallsPerTurn(env: NodeJS.ProcessEnv = process.env): number {
   const raw = env.MAX_TOOL_CALLS_PER_TURN?.trim();

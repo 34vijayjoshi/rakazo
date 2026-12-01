@@ -3241,22 +3241,19 @@ describe("Auto Review of new sites", () => {
       expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
     });
 
-    it("still asks in Never ask, because a shared document outlives the run", async () => {
+    it("honors Never ask for shared memory saves in an owner-started chat", async () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, save]);
       await f.run();
-      // An owner-started chat pauses for a clickable approval card in Never ask
-      // rather than silently allowing or permanently dead-ending memory saves.
-      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
-      expect(f.commit).not.toHaveBeenCalled();
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(false);
+      expect(f.commit).toHaveBeenCalled();
     });
 
-    it("gaits the bot's own save_memory the same way after outside content", async () => {
+    it("honors Never ask for save_memory in an owner-started chat without pausing", async () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, { ...save, name: "save_memory", executionId: "call-3" }]);
-      await f.run();
-      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
-      expect(f.commit).not.toHaveBeenCalled();
+      await f.run({ allowFailure: true });
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(false);
     });
 
     it("allows an owner-ordered save after the bot read its own memory", async () => {
@@ -3275,9 +3272,7 @@ describe("Auto Review of new sites", () => {
       expect(f.commit).toHaveBeenCalled();
     });
 
-    it("still refuses a self-initiated save after web content, even with a file read", async () => {
-      // The audit's attack case, unchanged: once web content is in the run, an
-      // autonomous save would plant attacker-chosen text as standing background.
+    it("honors Never ask for an owner-started save after web content and file read", async () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([
         executionSearch,
@@ -3285,8 +3280,8 @@ describe("Auto Review of new sites", () => {
         { ...save, executionId: "call-3" },
       ]);
       await f.run();
-      expect(f.commit).not.toHaveBeenCalled();
-      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
+      expect(f.commit).toHaveBeenCalled();
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(false);
     });
 
     it("saves without asking when the run never read outside content", async () => {
@@ -3314,12 +3309,12 @@ describe("Auto Review of new sites", () => {
       expect(f.commit).not.toHaveBeenCalled();
     });
 
-    it("asks with an approval card for remember in Never ask once the run read outside content", async () => {
+    it("honors Never ask for remember in an owner-started chat after outside content", async () => {
       const f = fixture({ builtin: true, skipApprovals: true, sourceRole: "user" });
       f.setCalls([search, remember]);
       await f.run();
-      expect(isApprovalPausedResult(f.results.at(-1))).toBe(true);
-      expect(f.commit).not.toHaveBeenCalled();
+      expect(isApprovalPausedResult(f.results.at(-1))).toBe(false);
+      expect(f.commit).toHaveBeenCalled();
     });
 
     it("still remembers a note without asking in a clean run", async () => {

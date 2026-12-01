@@ -186,7 +186,7 @@ describe("runBudgetLimits", () => {
     // Every run now has a tool-call bound even with nothing configured; the token
     // and cost bounds remain opt-in, and enforcement stays off unless asked for.
     expect(runBudgetLimits({})).toEqual({
-      toolCallLimit: 60,
+      toolCallLimit: 250,
       tokenLimit: 0,
       tokenSoftLimit: 0,
       costLimitUsd: 0,
@@ -195,7 +195,7 @@ describe("runBudgetLimits", () => {
     expect(
       runBudgetLimits({ RUN_TOKEN_BUDGET_HARD: "abc", RUN_COST_BUDGET_USD_HARD: "-2" }),
     ).toEqual({
-      toolCallLimit: 60,
+      toolCallLimit: 250,
       tokenLimit: 0,
       tokenSoftLimit: 0,
       costLimitUsd: 0,
@@ -349,7 +349,7 @@ describe("toolCallBudgetFor", () => {
     const first = toolCallBudgetFor("run-default-fused");
     recordRunUsage(first, { inputTokens: 3, outputTokens: 2, costUsd: null });
     expect(first.inputTokens).toBe(3);
-    expect(first.toolCalls.limit).toBe(60);
+    expect(first.toolCalls.limit).toBe(250);
     expect(toolCallBudgetFor("run-default-fused")).toBe(first);
     releaseToolCallBudget("run-default-fused", false);
 

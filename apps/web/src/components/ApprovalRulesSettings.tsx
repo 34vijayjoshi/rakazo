@@ -59,10 +59,7 @@ export function ApprovalRulesSettings({ scope }: { scope: SettingsScope }) {
     actionError ?? (loadFailed ? errorText(loadFailed, t`Could not load approval rules`) : null);
   const modes: Array<{ mode: ApprovalMode; label: string }> = [
     { mode: "never", label: t`Never ask` },
-    // Auto needs an approval model; it stays listed while chosen so the choice is visible.
-    ...(autoReview?.checkerAvailable || autoReview?.mode === "auto"
-      ? [{ mode: "auto" as const, label: t`Auto` }]
-      : []),
+    { mode: "auto", label: t`Only for risky` },
     { mode: "ask", label: t`Ask` },
   ];
 
