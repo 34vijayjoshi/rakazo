@@ -9,6 +9,7 @@ const serviceCredentialKeySchema = z.enum([
   "tinyfishApiKey",
   "naceApiKey",
   "typesafeApiKey",
+  "apifyApiKey",
   "telegramBotToken",
   "telegramWebhookSecret",
   "whatsappAccessToken",
@@ -70,6 +71,28 @@ export const DecisionModelsFetchResultSchema = z.object({
 });
 export type DecisionModelsFetchResult = z.infer<typeof DecisionModelsFetchResultSchema>;
 
+export const ApifyActorSummarySchema = z.object({
+  id: z.string().max(128),
+  name: z.string().max(256),
+  username: z.string().max(128).optional(),
+  fullName: z.string().max(384),
+  title: z.string().max(256).optional(),
+  description: z.string().max(512).optional(),
+});
+export type ApifyActorSummary = z.infer<typeof ApifyActorSummarySchema>;
+
+export const ApifyActorsFetchSchema = z.object({
+  apiKey: z.string().max(1024).optional(),
+});
+export type ApifyActorsFetch = z.infer<typeof ApifyActorsFetchSchema>;
+
+export const ApifyActorsFetchResultSchema = z.object({
+  actors: z.array(ApifyActorSummarySchema),
+  source: z.enum(["live"]),
+  note: z.string().optional(),
+});
+export type ApifyActorsFetchResult = z.infer<typeof ApifyActorsFetchResultSchema>;
+
 /** The saved values, as unsealed from the deployment's record. Never exposed over RPC. */
 export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, string>> & {
   monidEnabled?: boolean;
@@ -81,6 +104,8 @@ export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, stri
   codeMode?: CodeMode;
   /** Whether to automatically stop/close browser sessions when a task finishes or the model stops (default true). */
   autoStopBrowserEnabled?: boolean;
+  /** User's loaded Apify actors (non-secret metadata cached for quick agent discovery). */
+  apifyActors?: ApifyActorSummary[];
   decisionEngine?: Partial<DecisionEngineConfig>;
 };
 
@@ -88,6 +113,7 @@ export const ServiceCredentialsStatusSchema = z.object({
   tinyfishApiKey: z.boolean(),
   naceApiKey: z.boolean(),
   typesafeApiKey: z.boolean(),
+  apifyApiKey: z.boolean(),
   telegramBotToken: z.boolean(),
   telegramWebhookSecret: z.boolean(),
   whatsappAccessToken: z.boolean(),
@@ -108,6 +134,8 @@ export const ServiceCredentialsStatusSchema = z.object({
   codeMode: CodeModeSchema.optional(),
   /** Whether to automatically stop/close browser sessions when a task finishes or the model stops (default true). */
   autoStopBrowserEnabled: z.boolean().optional(),
+  /** User's loaded Apify actors (non-secret metadata). */
+  apifyActors: z.array(ApifyActorSummarySchema).optional(),
   /** Optional JEV / DREX decision-engine mode, custom base URLs, and selected models (default off). */
   decisionEngine: DecisionEngineConfigSchema.optional(),
 });
@@ -133,6 +161,7 @@ export const ServiceCredentialsUpdateSchema = z.object({
   tinyfishApiKey: credentialValue.optional(),
   naceApiKey: credentialValue.optional(),
   typesafeApiKey: credentialValue.optional(),
+  apifyApiKey: credentialValue.optional(),
   telegramBotToken: credentialValue.optional(),
   telegramWebhookSecret: credentialValue.optional(),
   whatsappAccessToken: credentialValue.optional(),
@@ -150,6 +179,7 @@ export const ServiceCredentialsUpdateSchema = z.object({
   autoFailoverEnabled: z.boolean().optional(),
   codeMode: CodeModeSchema.optional(),
   autoStopBrowserEnabled: z.boolean().optional(),
+  apifyActors: z.array(ApifyActorSummarySchema).max(200).optional(),
   decisionEngine: DecisionEngineConfigSchema.partial().optional(),
 });
 export type ServiceCredentialsUpdate = z.infer<typeof ServiceCredentialsUpdateSchema>;

@@ -136,9 +136,47 @@ export function createRouterContext(deps: RouterDeps) {
   });
   // The scripted fixture only exists to drive the scripted runtime; a real runtime
   // cannot execute it, so it stays out of the user-facing catalog otherwise.
+  const CHAT_CATALOG_TTL_MS = 15_000;
+  const chatCatalogInflight = new Map<string, Promise<ModelCatalogEntry[]>>();
+  const chatCatalogCache = new Map<string, { entries: ModelCatalogEntry[]; expiresAt: number }>();
+  const invalidateChatCatalog = (userId?: string) => {
+    if (!userId) {
+      chatCatalogCache.clear();
+      return;
+    }
+    const prefix = `${userId}:`;
+    for (const key of chatCatalogCache.keys()) {
+      if (key.startsWith(prefix)) chatCatalogCache.delete(key);
+    }
+  };
   const chatCatalog = async (actor: Actor) => {
-    const catalog = await catalogForSpace(actor);
-    return deps.env.agentRuntime === "scripted" ? [...catalog, scriptedCatalogEntry] : catalog;
+    const key = `${actor.userId}:${actor.spaceId}`;
+    const useTtlCache = process.env.VITEST !== "true";
+    if (useTtlCache) {
+      const cached = chatCatalogCache.get(key);
+      if (cached && cached.expiresAt > Date.now()) {
+        return cached.entries;
+      }
+    }
+    const existing = chatCatalogInflight.get(key);
+    if (existing) return existing;
+    const pending = (async () => {
+      const catalog = await catalogForSpace(actor);
+      const entries =
+        deps.env.agentRuntime === "scripted" ? [...catalog, scriptedCatalogEntry] : catalog;
+      if (useTtlCache) {
+        if (chatCatalogCache.size >= 256) {
+          const oldestKey = chatCatalogCache.keys().next().value;
+          if (oldestKey !== undefined) chatCatalogCache.delete(oldestKey);
+        }
+        chatCatalogCache.set(key, { entries, expiresAt: Date.now() + CHAT_CATALOG_TTL_MS });
+      }
+      return entries;
+    })().finally(() => {
+      chatCatalogInflight.delete(key);
+    });
+    chatCatalogInflight.set(key, pending);
+    return pending;
   };
   const catalogForSpace = async (actor: Actor) => {
     const auth = await modelCredentialAuthKindsForSpace(
@@ -471,6 +509,7 @@ export function createRouterContext(deps: RouterDeps) {
     removeBot,
     agentImportServices,
     chatCatalog,
+    invalidateChatCatalog,
     withServingConnections,
     withDeploymentDefault,
     withImageInput,

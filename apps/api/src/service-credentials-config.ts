@@ -1,12 +1,16 @@
+import { ORPCError } from "@orpc/server";
 import type { SecretStore } from "@rakazo/adapter-kit";
 import {
   DEPLOYMENT_SERVICE_CREDENTIALS_RECORD,
   fetchDecisionProviderModels,
+  fetchMyApifyActors,
   loadServiceCredentials,
   loadTelegramOwnerUserIds,
 } from "@rakazo/adapters";
 import type {
   Actor,
+  ApifyActorsFetch,
+  ApifyActorsFetchResult,
   DecisionEngineConfig,
   DecisionModelsFetch,
   DecisionModelsFetchResult,
@@ -67,6 +71,7 @@ async function statusOf(
     ...(credentials.autoStopBrowserEnabled !== undefined
       ? { autoStopBrowserEnabled: credentials.autoStopBrowserEnabled }
       : {}),
+    ...(credentials.apifyActors !== undefined ? { apifyActors: credentials.apifyActors } : {}),
     ...(credentials.decisionEngine ? { decisionEngine: decisionEngineOf(credentials) } : {}),
   };
 }
@@ -124,6 +129,9 @@ export async function updateServiceCredentials(
   }
   if (input.autoStopBrowserEnabled !== undefined) {
     next.autoStopBrowserEnabled = input.autoStopBrowserEnabled;
+  }
+  if (input.apifyActors !== undefined) {
+    next.apifyActors = input.apifyActors;
   }
   if (input.decisionEngine) {
     next.decisionEngine = {
@@ -290,4 +298,34 @@ export async function setModelAutoFailover(
   const next: StoredServiceCredentials = { ...current, autoFailoverEnabled: enabled };
   await storeServiceCredentials(deps as ServiceCredentialsConfigDeps, actor, next);
   return enabled;
+}
+
+export async function fetchApifyActors(
+  deps: ServiceCredentialsConfigDeps,
+  actor: Actor,
+  input: ApifyActorsFetch,
+): Promise<ApifyActorsFetchResult> {
+  await requireAdmin(deps, actor.userId);
+  const current = await loadServiceCredentials(deps.prisma, deps.secrets);
+  const token = (input.apiKey?.trim() || current.apifyApiKey || "").trim();
+  if (!token) {
+    throw new ORPCError("BAD_REQUEST", {
+      message: "Enter or save an Apify API token first before loading your actors.",
+    });
+  }
+  try {
+    const actors = await fetchMyApifyActors(token);
+    return {
+      actors,
+      source: "live",
+      note:
+        actors.length > 0
+          ? `Loaded ${actors.length} actor${actors.length === 1 ? "" : "s"} from your Apify account.`
+          : "Connected to Apify, but no personal actors were found in this account yet.",
+    };
+  } catch (error) {
+    throw new ORPCError("BAD_GATEWAY", {
+      message: error instanceof Error ? error.message : "Could not load Apify actors.",
+    });
+  }
 }

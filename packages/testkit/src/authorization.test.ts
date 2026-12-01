@@ -443,6 +443,7 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["serviceCredentials/update", { tinyfishApiKey: "not-a-real-key" }],
       ["serviceCredentials/clear", { keys: ["tinyfishApiKey"] }],
       ["serviceCredentials/fetchDecisionModels", { provider: "jev" }],
+      ["serviceCredentials/fetchApifyActors", {}],
       ["systemFiles/status"],
       ["systemFiles/list", { path: "" }],
       ["systemFiles/read", { path: "missing.txt" }],

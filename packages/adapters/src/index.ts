@@ -5,6 +5,7 @@ export * from "./agent-environment.js";
 export * from "./agent-import-settings.js";
 export * from "./ai-consent.js";
 export * from "./aicontrol-browser.js";
+export * from "./apify-tools.js";
 export type { ApnsVoipConfig } from "./apns-voip.js";
 export {
   apnsVoipConfig,

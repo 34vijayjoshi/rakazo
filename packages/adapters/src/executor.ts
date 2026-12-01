@@ -49,6 +49,13 @@ import {
 } from "@rakazo/db";
 import { enrichLogContext, getLogger } from "@rakazo/logging";
 import { formatAgentEnvironmentInstruction } from "./agent-environment.js";
+import {
+  APIFY_GET_DATASET_TOOL_NAME,
+  APIFY_LIST_ACTORS_TOOL_NAME,
+  APIFY_RUN_ACTOR_TOOL_NAME,
+  buildApifyTools,
+  runApifyTool,
+} from "./apify-tools.js";
 import { createApprovedEffectReplayQueue } from "./approval-effect.js";
 import { PARTIAL_REPLY_NOTE } from "./automated-messages.js";
 import { backgroundHelpersAllowed } from "./background-helpers.js";
@@ -2076,15 +2083,18 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
 
         try {
           if (checkpointLoadError) throw checkpointLoadError;
+          const apifyApiKey = liveCreds.apifyApiKey?.trim() || "";
           const ocrTools = !scripted ? buildOpenCodeReviewTools() : [];
-          const allTools = ocrTools.length > 0 ? [...tools, ...ocrTools] : tools;
+          const apifyTools = !scripted && apifyApiKey ? buildApifyTools(liveCreds.apifyActors) : [];
+          const extraTools = [...ocrTools, ...apifyTools];
+          const allTools = extraTools.length > 0 ? [...tools, ...extraTools] : tools;
           const codeModeBuilt =
             !scripted && codeModeSetting !== "off" && allTools.length > 0
               ? buildCodeModeTool(allTools, codeModeSetting)
               : null;
           const runtimeTools =
             codeModeBuilt && codeModeSetting === "compact" && strategicConnectorTools.length >= 2
-              ? [...strategicBuiltins, ...ocrTools, codeModeBuilt.tool]
+              ? [...strategicBuiltins, ...extraTools, codeModeBuilt.tool]
               : codeModeBuilt
                 ? [...allTools, codeModeBuilt.tool]
                 : allTools;
@@ -2370,6 +2380,19 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                         return {
                           kind: "agent_tool_result" as const,
                           content: [{ type: "text" as const, text: JSON.stringify(result) }],
+                        };
+                      }
+                      if (
+                        toolName === APIFY_LIST_ACTORS_TOOL_NAME ||
+                        toolName === APIFY_RUN_ACTOR_TOOL_NAME ||
+                        toolName === APIFY_GET_DATASET_TOOL_NAME
+                      ) {
+                        const text = await runApifyTool(toolName, toolArgs, apifyApiKey, {
+                          signal: context.signal,
+                        });
+                        return {
+                          kind: "agent_tool_result" as const,
+                          content: [{ type: "text" as const, text }],
                         };
                       }
                       markBrowserUsed(toolName);

@@ -220,6 +220,8 @@ import {
 import { SearchQueryOutputSchema } from "./search.js";
 import { SecurityEventListInputSchema, SecurityEventSchema } from "./security-events.js";
 import {
+  ApifyActorsFetchResultSchema,
+  ApifyActorsFetchSchema,
   DecisionModelsFetchResultSchema,
   DecisionModelsFetchSchema,
   ServiceCredentialsClearSchema,
@@ -545,6 +547,7 @@ export const appContract = {
     fetchDecisionModels: oc
       .input(DecisionModelsFetchSchema)
       .output(DecisionModelsFetchResultSchema),
+    fetchApifyActors: oc.input(ApifyActorsFetchSchema).output(ApifyActorsFetchResultSchema),
   },
   /** Admin file browser over the operator-chosen SYSTEM_FILES_ROOT; disabled when unset. */
   systemFiles: {

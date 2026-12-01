@@ -1,5 +1,6 @@
 import {
   clearServiceCredentials,
+  fetchApifyActors,
   fetchDecisionModels,
   getServiceCredentials,
   updateServiceCredentials,
@@ -21,6 +22,9 @@ export function serviceCredentialsRoutes(ctx: RouterContext) {
       ),
       fetchDecisionModels: authed.serviceCredentials.fetchDecisionModels.handler(
         ({ context, input }) => fetchDecisionModels(deps, context.actor, input),
+      ),
+      fetchApifyActors: authed.serviceCredentials.fetchApifyActors.handler(({ context, input }) =>
+        fetchApifyActors(deps, context.actor, input),
       ),
     },
   };
