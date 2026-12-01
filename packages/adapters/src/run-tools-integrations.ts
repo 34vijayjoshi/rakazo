@@ -163,7 +163,22 @@ export const integrationTools: ToolHandlers = {
     return call.finish(found);
   },
   async web_fetch(ctx, call) {
-    return call.finish(await webFetchFromTool(ctx.providers.web, ctx.context, call.args));
+    const browser = ctx.deps.browser;
+    const browserFallback =
+      browser && browser.describe().id === "aicontrol"
+        ? {
+            browser,
+            computer: {
+              id: ctx.bot.id,
+              botId: ctx.bot.id,
+              kind: "docker" as const,
+              providerRef: ctx.bot.id,
+            },
+          }
+        : undefined;
+    return call.finish(
+      await webFetchFromTool(ctx.providers.web, ctx.context, call.args, browserFallback),
+    );
   },
   async decide(ctx, call) {
     const decisions = ctx.providers.decisions;

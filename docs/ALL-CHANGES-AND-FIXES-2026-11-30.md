@@ -9,6 +9,7 @@ This file records every change actually made and verified across **Rakazo (`gogi
 **Merged in PR #174 (`ffbe327`):**
 
 ### Problems Found (from `rakazo-diagnostic-logs-2026-11-30.json` & live UI)
+
 - **Post-reset blank screen & RPC `NOT_FOUND` cascade:** Running Reset → Chats executed `tx.thread.deleteMany({ where: { spaceId } })`, deleting every bot's primary `Thread` row while leaving the bots (`grok`, `chief`) intact. That caused `IsolationError("Bot is missing its thread")` across `spaces/list` (68×), `bootstrap` (11×), `bots/update` (5×), and `bots/list` (2×), leaving the sidebar blank, Activity clicks dead, and Settings white-screening.
 - **Dead `"Select a bot"` header button:** Clicking `"Select a bot"` called `onTogglePanel`, which did nothing when no bot was active.
 - **Single-select coarse Reset UI:** Users could only pick one coarse option (`All`, `Memory only`, `Chats only`, `All settings`) and could not pick combinations (e.g., 2 of 3) or granular filters.
@@ -16,6 +17,7 @@ This file records every change actually made and verified across **Rakazo (`gogi
 - **New chat `404 model_not_found`:** Recent runs failed because the configured default model `"gpt-6-astra"` is not supported by the active provider account (switchable in Settings → Models once Settings opens cleanly).
 
 ### Changes Committed to `gogibeta/rakazo`
+
 - **`packages/db/src/repos.ts` & `apps/api/src/bot-thread.ts`:** Added `ensurePrimaryThread` self-healing in `listSpaceBotsForSpaces`, `listBots`, `getBot`, and `requireBotThread` so any bot missing its primary thread automatically gets a fresh primary thread on read.
 - **`apps/api/src/routes/account.ts`:** Updated `account.reset` (`chats` scope) to delete messages, thread events, runs, and non-primary threads while preserving every bot's primary `Thread` row. Added granular scope handling for `groups`, `approvals`, `consents`, and `preferences` (keeping `settings` backward-compatible).
 - **`packages/contracts/src/rpc.ts`:** Expanded `account.reset` scope enum to `memory | chats | groups | approvals | consents | preferences | settings`.
@@ -32,6 +34,7 @@ This file records every change actually made and verified across **Rakazo (`gogi
 **Repo sync:** Merged in `Chalupandey07/qwenpaw-deploy` PR #1 (`abe32bd`)
 
 ### Changes Deployed Across `source13` → `source15`
+
 - **Model switch persistence (`source13`):** Wired `GroupedModelSelector` (`index-BqTDFN8W.js`) and `ModelPickerPopover` (`index-CnLdusPY.js`) to always persist via `PUT /api/models/active`, and patched `app/routers/agents.py` (`PATCH /{agentId}/backend-settings`) to save `active_model` for native `qwenpaw` agents instead of returning `409`.
 - **Native `/status`, `/vault`, `/computer` pages (`source13`):** Added dedicated console HTML pages and FastAPI routes in `app/_app.py` before the SPA catch-all (including a **Watchdog** status row on `/status`), stopping direct-URL redirects to `/chat`.
 - **Cron Jobs SVG errors (`source13`):** Patched `spark-button` in `ui-vendor-DR_QBOVf.js` to preserve numeric icon `size` and map `"small"` / `"middle"` / `"large"` to `14` / `16` / `18`, eliminating all 6 `<svg width="small" height="small">` console errors.
