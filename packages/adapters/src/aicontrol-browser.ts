@@ -376,6 +376,29 @@ export class AicontrolBrowserProvider implements BrowserProvider {
     }
   }
 
+  async stopSession(computer: ComputerRef, _context: AdapterContext): Promise<void> {
+    if (computer.kind === "fake") return;
+    const userId = computer.id;
+    const tabId = this.tabByComputer.get(userId);
+    this.tabByComputer.delete(userId);
+    this.lastUrlByComputer.delete(userId);
+    if (!tabId) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5_000);
+    try {
+      await this.requestJson<AicontrolTabResponse>(
+        "DELETE",
+        `/tabs/${encodeURIComponent(tabId)}?userId=${encodeURIComponent(userId)}`,
+        undefined,
+        controller.signal,
+      );
+    } catch {
+      // Best-effort cleanup; never throw during run teardown.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   private async fetchSnapshot(
     userId: string,
     tabId: string,

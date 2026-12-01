@@ -79,6 +79,8 @@ export type StoredServiceCredentials = Partial<Record<ServiceCredentialKey, stri
   autoFailoverEnabled?: boolean;
   /** Code Mode setting: off, hybrid (code_mode alongside tools), or compact (collapse MCP tools into code_mode). */
   codeMode?: CodeMode;
+  /** Whether to automatically stop/close browser sessions when a task finishes or the model stops (default true). */
+  autoStopBrowserEnabled?: boolean;
   decisionEngine?: Partial<DecisionEngineConfig>;
 };
 
@@ -104,6 +106,8 @@ export const ServiceCredentialsStatusSchema = z.object({
   autoFailoverEnabled: z.boolean().optional(),
   /** Code Mode setting: off, hybrid, or compact (default hybrid). */
   codeMode: CodeModeSchema.optional(),
+  /** Whether to automatically stop/close browser sessions when a task finishes or the model stops (default true). */
+  autoStopBrowserEnabled: z.boolean().optional(),
   /** Optional JEV / DREX decision-engine mode, custom base URLs, and selected models (default off). */
   decisionEngine: DecisionEngineConfigSchema.optional(),
 });
@@ -145,6 +149,7 @@ export const ServiceCredentialsUpdateSchema = z.object({
   maxToolCallsPerTurn: z.number().int().min(0).max(100_000).optional(),
   autoFailoverEnabled: z.boolean().optional(),
   codeMode: CodeModeSchema.optional(),
+  autoStopBrowserEnabled: z.boolean().optional(),
   decisionEngine: DecisionEngineConfigSchema.partial().optional(),
 });
 export type ServiceCredentialsUpdate = z.infer<typeof ServiceCredentialsUpdateSchema>;

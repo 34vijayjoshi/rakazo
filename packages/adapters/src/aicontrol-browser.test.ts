@@ -157,4 +157,63 @@ describe("AicontrolBrowserProvider", () => {
     expect(nav.fallback).toBe("computer_act");
     expect(nav.error).toContain("ECONNREFUSED");
   });
+
+  it("stopSession closes the tracked tab via DELETE /tabs/:tabId even if run signal is aborted", async () => {
+    const calls: Array<{ method: string; url: string }> = [];
+    const provider = new AicontrolBrowserProvider({
+      baseUrl: "http://127.0.0.1:9377",
+      fetchFn: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const method = init?.method ?? "GET";
+        calls.push({ method, url });
+        if (method === "POST" && url.endsWith("/tabs")) {
+          return new Response(JSON.stringify({ tabId: "tab-42", url: "https://example.com" }), {
+            status: 200,
+          });
+        }
+        if (method === "GET" && url.includes("/snapshot")) {
+          return new Response(
+            JSON.stringify({
+              url: "https://example.com",
+              title: "Example",
+              snapshot: '- link "Hi" [e1]',
+            }),
+            { status: 200 },
+          );
+        }
+        if (method === "DELETE" && url.includes("/tabs/tab-42")) {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response("{}", { status: 200 });
+      }) as typeof fetch,
+    });
+    const computer = {
+      id: "comp-1",
+      botId: "bot-1",
+      kind: "docker" as const,
+      providerRef: "comp-1",
+    };
+    const ctx = {
+      operationId: "op-1",
+      traceId: "tr-1",
+      spaceId: "sp-1",
+      userId: "u-1",
+      runId: "r1",
+      botId: "bot-1",
+      signal: new AbortController().signal,
+    };
+    await provider.navigate(computer, { url: "https://example.com" }, ctx);
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await provider.stopSession(computer, { ...ctx, signal: aborted.signal });
+
+    expect(
+      calls.some((c) => c.method === "DELETE" && c.url.includes("/tabs/tab-42?userId=comp-1")),
+    ).toBe(true);
+    // Calling stopSession a second time is a safe no-op
+    const countBefore = calls.length;
+    await provider.stopSession(computer, ctx);
+    expect(calls.length).toBe(countBefore);
+  });
 });

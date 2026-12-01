@@ -72,6 +72,8 @@ export interface RunComputerUseState {
   tool: string | undefined;
   /** Set once the computer started, so cleanup releases its screen. */
   screenRelease: ScreenRelease | undefined;
+  /** True once any browser tool or browser-backed web_fetch ran during this attempt. */
+  browserUsed?: boolean;
 }
 
 export interface ReplyState {

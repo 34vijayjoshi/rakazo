@@ -1,0 +1,48 @@
+name: Open Code Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      base_ref:
+        description: "Base branch or ref to diff against"
+        required: false
+        default: "main"
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  open-code-review:
+    name: Alibaba Open Code Review
+    runs-on: ubuntu-latest
+    # Skip safely on forks or when OCR_API_KEY secret is not configured so PR CI stays green.
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository }}
+    steps:
+      - name: Check OCR credentials
+        id: check_secret
+        env:
+          OCR_API_KEY: ${{ secrets.OCR_API_KEY }}
+        run: |
+          if [ -z "$OCR_API_KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "OCR_API_KEY secret not set; skipping automated Open Code Review."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout repository
+        if: steps.check_secret.outputs.configured == 'true'
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Alibaba Open Code Review
+        if: steps.check_secret.outputs.configured == 'true'
+        uses: alibaba/open-code-review@main
+        env:
+          OCR_API_KEY: ${{ secrets.OCR_API_KEY }}
+          OCR_PROVIDER: ${{ vars.OCR_PROVIDER || 'openai' }}
+          OCR_MODEL: ${{ vars.OCR_MODEL || 'gpt-4.1-mini' }}

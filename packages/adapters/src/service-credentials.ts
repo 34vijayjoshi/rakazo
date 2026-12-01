@@ -48,6 +48,9 @@ export function parseServiceCredentials(plaintext: string): StoredServiceCredent
       credentials.codeMode = parsedCodeMode.data;
     }
   }
+  if (typeof record.autoStopBrowserEnabled === "boolean") {
+    credentials.autoStopBrowserEnabled = record.autoStopBrowserEnabled;
+  }
   if (
     record.decisionEngine &&
     typeof record.decisionEngine === "object" &&
