@@ -44,7 +44,8 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store pnpm install --frozen-lo
 COPY --chmod=755 . .
 RUN pnpm --filter @rakazo/db generate
 RUN pnpm --filter @rakazo/api --filter @rakazo/worker --filter @rakazo/vault --filter @rakazo/sandbox-supervisor build
-RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build
+RUN RAKAZO_ALLOW_DEV_SECRETS=1 pnpm --filter @rakazo/web build \
+  && node -e 'const fs=require("fs"),path=require("path"),zlib=require("zlib"); const walk=(d)=>{for(const e of fs.readdirSync(d,{withFileTypes:true})){const p=path.join(d,e.name); if(e.isDirectory())walk(p); else if(/\.(js|css|svg|html|json)$/.test(e.name)&&fs.statSync(p).size>=1024){const raw=fs.readFileSync(p); fs.writeFileSync(p+".br",zlib.brotliCompressSync(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:9}})); fs.writeFileSync(p+".gz",zlib.gzipSync(raw,{level:9}));}}}; walk("apps/web/dist");'
 # The runtime keeps production dependencies only; build and test tooling stays in this stage.
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
   find . -name node_modules -type d -prune -exec rm -rf {} + \
@@ -55,6 +56,12 @@ RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
 RUN rm -rf apps/desktop apps/mobile apps/www docs examples apps/web/e2e packages/testkit \
   && rm -f apps/web/dist/assets/*.map \
   && find apps packages infra -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' \) -delete
+
+FROM rust:1.88-bookworm AS rust-web-proxy
+WORKDIR /src/web-proxy-rs
+COPY infra/web-proxy-rs/Cargo.toml ./
+COPY infra/web-proxy-rs/src ./src
+RUN cargo build --release && ls -lh target/release/rakazo-web-proxy
 
 FROM node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
 COPY infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
@@ -67,6 +74,7 @@ COPY --from=build /usr/local/share/corepack /usr/local/share/corepack
 RUN corepack enable
 WORKDIR /app
 COPY --from=build /app /app
+COPY --from=rust-web-proxy /src/web-proxy-rs/target/release/rakazo-web-proxy /usr/local/bin/rakazo-web-proxy
 RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-temp /app/apps/web/asset-archive
 # Last root step, so a cached earlier layer cannot be the filesystem that ships.
 RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
