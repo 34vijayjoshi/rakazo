@@ -356,11 +356,19 @@ function missingContext(model: string, operation: string, blocking = true): void
   const seen = blocking ? reportedMissing : reportedLogOnly;
   if (seen.has(key) || seen.size >= MAX_REPORTED) return;
   seen.add(key);
-  getLogger().error("database access without a tenant or system context", error, {
-    model,
-    operation,
-    logOnly: !blocking,
-  });
+  if (blocking) {
+    getLogger().error("database access without a tenant or system context", error, {
+      model,
+      operation,
+      logOnly: false,
+    });
+  } else {
+    getLogger().debug("database access without a tenant or system context", {
+      model,
+      operation,
+      logOnly: true,
+    });
+  }
 }
 
 /**

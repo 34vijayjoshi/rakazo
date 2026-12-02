@@ -700,8 +700,20 @@ export const appContract = {
             errorName: z.string().optional(),
             errorMsg: z.string().optional(),
             stackTop: z.string().optional(),
+            meta: z.record(z.string(), z.string()).optional(),
           }),
         ),
+        modelDefaults: z
+          .object({
+            accountMain: z.array(z.string()),
+            spaceOverrides: z.array(
+              z.object({
+                spaceId: z.string(),
+                models: z.array(z.string()),
+              }),
+            ),
+          })
+          .optional(),
         recentRunErrors: z.array(
           z.object({
             runId: z.string(),
