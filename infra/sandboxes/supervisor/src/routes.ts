@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -1257,4 +1257,169 @@ app.delete("/computers/:id", async (c) => {
       return c.json({ error: "computer not found" }, 404);
     return c.json({ error: "computer failed to delete" }, 500);
   }
+});
+
+app.get("/system/resources", async (c) => {
+  try {
+    const list = await docker.listContainers({ all: true });
+    const containers = await Promise.all(
+      list.map(async (item) => {
+        const name = (item.Names?.[0] ?? item.Id.slice(0, 12)).replace(/^\//, "");
+        let memoryBytes: number | undefined;
+        let memoryLimitBytes: number | undefined;
+        let cpuPercent: number | undefined;
+        if (item.State === "running") {
+          try {
+            const stats = (await docker.getContainer(item.Id).stats({ stream: false })) as {
+              memory_stats?: {
+                usage?: number;
+                limit?: number;
+                stats?: { cache?: number; inactive_file?: number };
+              };
+              cpu_stats?: {
+                cpu_usage?: { total_usage?: number };
+                system_cpu_usage?: number;
+                online_cpus?: number;
+              };
+              precpu_stats?: { cpu_usage?: { total_usage?: number }; system_cpu_usage?: number };
+            };
+            const rawUsage = stats.memory_stats?.usage ?? 0;
+            const cache =
+              stats.memory_stats?.stats?.inactive_file ?? stats.memory_stats?.stats?.cache ?? 0;
+            memoryBytes = Math.max(0, rawUsage - cache);
+            memoryLimitBytes = stats.memory_stats?.limit;
+            const cpuDelta =
+              (stats.cpu_stats?.cpu_usage?.total_usage ?? 0) -
+              (stats.precpu_stats?.cpu_usage?.total_usage ?? 0);
+            const sysDelta =
+              (stats.cpu_stats?.system_cpu_usage ?? 0) -
+              (stats.precpu_stats?.system_cpu_usage ?? 0);
+            const cpus = stats.cpu_stats?.online_cpus ?? 1;
+            if (sysDelta > 0 && cpuDelta >= 0) {
+              cpuPercent = Math.round((cpuDelta / sysDelta) * cpus * 1000) / 10;
+            }
+          } catch {
+            // Skip stats for transient containers
+          }
+        }
+        return {
+          name,
+          state: item.State,
+          status: item.Status,
+          ...(memoryBytes !== undefined ? { memoryBytes } : {}),
+          ...(memoryLimitBytes !== undefined ? { memoryLimitBytes } : {}),
+          ...(cpuPercent !== undefined ? { cpuPercent } : {}),
+        };
+      }),
+    );
+    containers.sort((a, b) => (b.memoryBytes ?? 0) - (a.memoryBytes ?? 0));
+    return c.json({ ok: true, containers });
+  } catch {
+    return c.json({ ok: false, containers: [] }, 500);
+  }
+});
+
+app.post("/system/cleanup", async (c) => {
+  const body = (await c.req.json().catch(() => ({}))) as {
+    cleanCaches?: boolean;
+    pruneDocker?: boolean;
+  };
+  const cleanCaches = body.cleanCaches ?? true;
+  const pruneDocker = body.pruneDocker ?? true;
+  let freedBytes = 0;
+  let cachesCleaned = 0;
+  let containersRemoved = 0;
+  let imagesPruned = 0;
+  const actions: string[] = [];
+
+  if (pruneDocker) {
+    try {
+      const list = await docker.listContainers({ all: true });
+      for (const item of list) {
+        const labels = item.Labels ?? {};
+        const isManagedSandbox =
+          labels["rakazo.managed"] === "true" ||
+          (item.Names ?? []).some((n) => n.replace(/^\//, "").startsWith("rakazo-computer-"));
+        const isStopped =
+          item.State === "exited" || item.State === "dead" || item.State === "created";
+        if (isManagedSandbox && isStopped) {
+          try {
+            await docker.getContainer(item.Id).remove({ force: true });
+            containersRemoved += 1;
+          } catch {
+            // Ignore race
+          }
+        }
+      }
+      if (containersRemoved > 0) {
+        actions.push(`Removed ${containersRemoved} stopped/orphan sandbox container(s)`);
+      }
+    } catch {
+      // Best-effort
+    }
+
+    try {
+      const pruned = (await docker.pruneImages({ filters: { dangling: ["true"] } })) as {
+        ImagesDeleted?: unknown[];
+        SpaceReclaimed?: number;
+      };
+      const deleted = Array.isArray(pruned.ImagesDeleted) ? pruned.ImagesDeleted.length : 0;
+      const reclaimed = pruned.SpaceReclaimed ?? 0;
+      if (deleted > 0 || reclaimed > 0) {
+        imagesPruned += deleted;
+        freedBytes += reclaimed;
+        actions.push(
+          `Pruned ${deleted} dangling Docker image layer(s) (${(reclaimed / (1024 * 1024)).toFixed(1)} MB)`,
+        );
+      }
+    } catch {
+      // Best-effort
+    }
+  }
+
+  if (cleanCaches && dataDir) {
+    const cacheDirs = [path.join(dataDir, "homes")];
+    for (const homesRoot of cacheDirs) {
+      try {
+        const bots = await readdir(homesRoot);
+        for (const bot of bots) {
+          for (const sub of [
+            ".cache/pip",
+            ".cache/uv",
+            ".cache/ms-playwright",
+            ".cache/chromium",
+            ".npm/_cacache",
+            ".local/share/pnpm/store",
+          ]) {
+            const target = path.join(homesRoot, bot, sub);
+            try {
+              const st = await stat(target);
+              if (st.isDirectory()) {
+                await rm(target, { recursive: true, force: true });
+                cachesCleaned += 1;
+              }
+            } catch {
+              // Not present
+            }
+          }
+        }
+      } catch {
+        // homes dir optional
+      }
+    }
+    if (cachesCleaned > 0) {
+      actions.push(
+        `Cleaned ${cachesCleaned} stale bot cache director${cachesCleaned === 1 ? "y" : "ies"}`,
+      );
+    }
+  }
+
+  return c.json({
+    ok: true,
+    freedBytes,
+    cachesCleaned,
+    containersRemoved,
+    imagesPruned,
+    actions,
+  });
 });

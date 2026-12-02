@@ -266,6 +266,14 @@ Hard limits, because this is read-only by design. Never edit, create, move or de
 4. Present only verified, high-signal findings ordered by severity, or state plainly that no defects were found.`,
   },
   {
+    name: "System Resources & Cleanup",
+    description:
+      "Check live server CPU, RAM, disk space left, and container usage, or safely clean useless caches, dangling Docker images, and idle sandbox containers/tabs.",
+    body: `Use the built-in \`system_resources\` and \`system_cleanup\` tools whenever the user asks about server health, disk space left, RAM/CPU usage, or cleaning up useless caches/idle processes.
+1. Inspect live stats: call \`system_resources\` (read-only) to get current CPU %, load average, RAM/swap used and available, disk space left on \`/\` and \`/data\`, and per-container RAM usage.
+2. Run safe cleanup: call \`system_cleanup\` to remove stale \`/tmp\` & cache files, prune dangling Docker images, remove exited/orphan bot sandbox containers, and close idle browser tabs. It never stops or deletes core Rakazo services or user data.`,
+  },
+  {
     name: "Apify Actors",
     description: "Run user or Store Apify actors for web, Reddit, X search & scraping",
     body: `Use Apify actors through the built-in \`apify_list_actors\`, \`apify_run_actor\`, and \`apify_get_dataset\` tools whenever an Apify API token is configured in Settings -> Organization -> Service keys. If those tools are not in your tool list, tell the user to add their Apify API token in Settings first.

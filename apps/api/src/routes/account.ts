@@ -329,6 +329,27 @@ export function accountRoutes(ctx: RouterContext) {
       restartHost: authed.deployment.restartHost.handler(({ context }) =>
         restartDeploymentHost(deps, context.actor),
       ),
+      systemResources: authed.deployment.systemResources.handler(async ({ context }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return collectSystemResources({
+          supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL,
+          supervisorToken: process.env.SANDBOX_SUPERVISOR_TOKEN,
+        });
+      }),
+      runSystemCleanup: authed.deployment.runSystemCleanup.handler(async ({ context, input }) => {
+        await requireAdmin(deps, context.actor.userId);
+        return runSafeSystemCleanup({
+          supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL,
+          supervisorToken: process.env.SANDBOX_SUPERVISOR_TOKEN,
+          browserUrl:
+            process.env.AICONTROL_BROWSER_URL ||
+            process.env.BROWSER_CONTROL_URL ||
+            "http://host.docker.internal:9377",
+          cleanCaches: input?.cleanCaches,
+          pruneDocker: input?.pruneDocker,
+          closeBrowserTabs: input?.closeBrowserTabs,
+        });
+      }),
     },
     security: {
       events: authed.security.events.handler(() => {

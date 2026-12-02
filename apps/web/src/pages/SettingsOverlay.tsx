@@ -20,6 +20,7 @@ import { ServiceCredentialsSettings } from "../components/ServiceCredentialsSett
 import { SETTINGS_CONTENT_WIDTH, SettingsGroup, SettingsRow } from "../components/SettingsRows";
 import { SignupSettings } from "../components/SignupSettings";
 import { SystemFilesSettings } from "../components/SystemFilesSettings";
+import { SystemResourcesSettings } from "../components/SystemResourcesSettings";
 import { TerminalSettings } from "../components/TerminalSettings";
 import { VaultSettings } from "../components/VaultSettings";
 import { WalletsSettings } from "../components/WalletsSettings";
@@ -443,6 +444,7 @@ export function SettingsOverlay({
                       <SignupSettings />
                       <ServiceCredentialsSettings />
                       <SystemFilesSettings />
+                      <SystemResourcesSettings />
                       <HostRestartSettings />
                       <TerminalSettings />
                     </div>
