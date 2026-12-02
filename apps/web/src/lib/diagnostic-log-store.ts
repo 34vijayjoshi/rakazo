@@ -5,6 +5,8 @@ const DIAGNOSTIC_LOGS_DATA_KEY = "rakazo.diagnosticLogs.entries";
 const MAX_CLIENT_ENTRIES = 250;
 const MAX_STORAGE_BYTES = 60_000;
 const MAX_MSG_CHARS = 320;
+const IGNORED_BROWSER_NOISE =
+  /^ResizeObserver loop (?:completed with undelivered notifications|limit exceeded)/i;
 
 export type ClientDiagnosticLevel = "error" | "warn";
 
@@ -73,7 +75,9 @@ function loadStoredEntries(): ClientDiagnosticEntry[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.slice(-MAX_CLIENT_ENTRIES);
+    return parsed
+      .filter((item) => typeof item?.msg !== "string" || !IGNORED_BROWSER_NOISE.test(item.msg))
+      .slice(-MAX_CLIENT_ENTRIES);
   } catch {
     return [];
   }
@@ -187,6 +191,7 @@ export function installDiagnosticLogCapture(): void {
       event.error instanceof Error
         ? `${event.error.name}: ${event.error.message}`
         : event.message || "Uncaught window error";
+    if (IGNORED_BROWSER_NOISE.test(msg)) return;
     const where = event.filename ? `${event.filename}:${event.lineno}:${event.colno}` : undefined;
     recordDiagnosticIssue({ level: "error", source: "window.error", msg, where });
   });

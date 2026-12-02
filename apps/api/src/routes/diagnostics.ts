@@ -36,22 +36,44 @@ export function diagnosticsRoutes(ctx: RouterContext) {
           ...(item.sample.errorMsg ? { errorMsg: item.sample.errorMsg } : {}),
           msg: item.sample.msg,
         }));
-        const failedRuns = await deps.prisma.run.findMany({
-          where: {
-            bot: { userId: context.actor.userId },
-            error: { not: null },
-          },
-          select: {
-            id: true,
-            botId: true,
-            status: true,
-            trigger: true,
-            createdAt: true,
-            error: true,
-          },
-          orderBy: { createdAt: "desc" },
-          take: RECENT_ERROR_RUNS,
-        });
+        const [failedRuns, accountMainRows, spaceOverrideRows] = await Promise.all([
+          deps.prisma.run.findMany({
+            where: {
+              bot: { userId: context.actor.userId },
+              error: { not: null },
+            },
+            select: {
+              id: true,
+              botId: true,
+              status: true,
+              trigger: true,
+              createdAt: true,
+              error: true,
+            },
+            orderBy: { createdAt: "desc" },
+            take: RECENT_ERROR_RUNS,
+          }),
+          deps.prisma.userModelRoleChoice
+            ?.findMany?.({
+              where: { userId: context.actor.userId, role: "main" },
+              select: { provider: true, modelId: true },
+              orderBy: { position: "asc" },
+            })
+            .catch(() => []) ?? Promise.resolve([]),
+          deps.prisma.spaceModelRoleChoice
+            ?.findMany?.({
+              where: { userId: context.actor.userId, role: "main" },
+              select: { spaceId: true, provider: true, modelId: true },
+              orderBy: [{ spaceId: "asc" }, { position: "asc" }],
+            })
+            .catch(() => []) ?? Promise.resolve([]),
+        ]);
+        const spaceOverrideMap = new Map<string, string[]>();
+        for (const row of spaceOverrideRows) {
+          const list = spaceOverrideMap.get(row.spaceId) ?? [];
+          list.push(`${row.provider}/${row.modelId}`);
+          spaceOverrideMap.set(row.spaceId, list);
+        }
         const mem = process.memoryUsage();
         return {
           format: "rakazo-diagnostic-log-v1" as const,
@@ -65,6 +87,13 @@ export function diagnosticsRoutes(ctx: RouterContext) {
           },
           issueIndex,
           serverEvents,
+          modelDefaults: {
+            accountMain: accountMainRows.map((row) => `${row.provider}/${row.modelId}`),
+            spaceOverrides: [...spaceOverrideMap.entries()].map(([spaceId, models]) => ({
+              spaceId,
+              models,
+            })),
+          },
           recentRunErrors: failedRuns.map((run) => ({
             runId: run.id,
             botId: run.botId,

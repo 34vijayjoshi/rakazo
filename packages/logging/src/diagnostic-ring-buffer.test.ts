@@ -63,6 +63,32 @@ describe("DiagnosticRingBuffer", () => {
     expect(summary[1]?.level).toBe("warn");
   });
 
+  it("captures reason, run.failure, job.type, and model/bot/run metadata on warn events", () => {
+    const buf = new DiagnosticRingBuffer(8);
+    buf.write(
+      makeEvent({
+        level: "warn",
+        message: "run.failed",
+        "job.type": "run.continue",
+        "run.failure": "ModelAccountError",
+        reason: 'openai-compatible API error (404): Model "gpt-6-astra" not supported',
+        "model.provider": "openai-compatible",
+        "model.id": "gpt-6-astra",
+        "bot.id": "bot-123",
+        "run.id": "run-456",
+      }),
+    );
+    const [entry] = buf.snapshot();
+    expect(entry?.op).toBe("run.continue");
+    expect(entry?.errorName).toBe("ModelAccountError");
+    expect(entry?.errorMsg).toContain("gpt-6-astra");
+    expect(entry?.meta).toEqual({
+      model: "openai-compatible/gpt-6-astra",
+      botId: "bot-123",
+      runId: "run-456",
+    });
+  });
+
   it("clears stored entries and stats cleanly", () => {
     const buf = new DiagnosticRingBuffer(4);
     buf.write(makeEvent({ message: "boom" }));

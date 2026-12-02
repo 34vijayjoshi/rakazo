@@ -14,6 +14,7 @@ export interface DiagnosticLogEntry {
   errorName?: string;
   errorMsg?: string;
   stackTop?: string;
+  meta?: Record<string, string>;
 }
 
 export interface DiagnosticIssueSummary {
@@ -63,20 +64,36 @@ export class DiagnosticRingBuffer implements LogSink {
 
   write(event: LogEvent): void {
     if (event.level !== "warn" && event.level !== "error" && !event.error) return;
+    const op = clip(
+      event["rpc.path"] ?? event["http.route"] ?? event["job.name"] ?? event["job.type"],
+      120,
+    );
+    const code = clip(event.error?.code ?? event["error.code"], 64);
+    const errorName = clip(event.error?.name ?? event["run.failure"], 80);
+    const errorMsg = clip(event.error?.message ?? event.reason);
+    const stackTop = compactStack(event.error?.stack);
+    const meta: Record<string, string> = {};
+    const provider = clip(event["model.provider"] ?? event.primaryProvider, 64);
+    const modelId = clip(event["model.id"] ?? event.primaryModel, 120);
+    if (provider && modelId) meta.model = `${provider}/${modelId}`;
+    else if (modelId) meta.model = modelId;
+    const botId = clip(event["bot.id"], 64);
+    if (botId) meta.botId = botId;
+    const runId = clip(event["run.id"] ?? event.runId, 64);
+    if (runId) meta.runId = runId;
+    const spaceId = clip(event["space.id"], 64);
+    if (spaceId) meta.spaceId = spaceId;
     const entry: DiagnosticLogEntry = {
       ts: event.timestamp,
       level: event.level,
       service: event["service.name"],
       msg: clip(event.message) ?? "",
-      ...(clip(event["rpc.path"] ?? event["http.route"] ?? event["job.name"], 120)
-        ? { op: clip(event["rpc.path"] ?? event["http.route"] ?? event["job.name"], 120) }
-        : {}),
-      ...(clip(event.error?.code ?? event["error.code"], 64)
-        ? { code: clip(event.error?.code ?? event["error.code"], 64) }
-        : {}),
-      ...(clip(event.error?.name, 80) ? { errorName: clip(event.error?.name, 80) } : {}),
-      ...(clip(event.error?.message) ? { errorMsg: clip(event.error?.message) } : {}),
-      ...(compactStack(event.error?.stack) ? { stackTop: compactStack(event.error?.stack) } : {}),
+      ...(op ? { op } : {}),
+      ...(code ? { code } : {}),
+      ...(errorName ? { errorName } : {}),
+      ...(errorMsg ? { errorMsg } : {}),
+      ...(stackTop ? { stackTop } : {}),
+      ...(Object.keys(meta).length > 0 ? { meta } : {}),
     };
     this.slots[this.head] = entry;
     this.head = (this.head + 1) % this.capacity;
