@@ -267,8 +267,7 @@ Hard limits, because this is read-only by design. Never edit, create, move or de
   },
   {
     name: "System Resources & Cleanup",
-    description:
-      "Check live server CPU, RAM, disk space left, and container usage, or safely clean useless caches, dangling Docker images, and idle sandbox containers/tabs.",
+    description: "Check server CPU, RAM, and disk, or clean caches and idle sandboxes.",
     body: `Use the built-in \`system_resources\` and \`system_cleanup\` tools whenever the user asks about server health, disk space left, RAM/CPU usage, or cleaning up useless caches/idle processes.
 1. Inspect live stats: call \`system_resources\` (read-only) to get current CPU %, load average, RAM/swap used and available, disk space left on \`/\` and \`/data\`, and per-container RAM usage.
 2. Run safe cleanup: call \`system_cleanup\` to remove stale \`/tmp\` & cache files, prune dangling Docker images, remove exited/orphan bot sandbox containers, and close idle browser tabs. It never stops or deletes core Rakazo services or user data.`,
