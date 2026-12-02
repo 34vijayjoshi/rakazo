@@ -146,4 +146,10 @@ describe("apify-tools", () => {
     ]);
     expect(tools[1]?.description).toContain("me/reddit-search");
   });
+
+  it("rejects path traversal and injection characters in actor IDs", () => {
+    expect(normalizeApifyActorId("../../users/me")).toBe("");
+    expect(normalizeApifyActorId("owner/actor?token=abc")).toBe("");
+    expect(normalizeApifyActorId("agentxpro/web-search-api")).toBe("agentxpro~web-search-api");
+  });
 });

@@ -64,13 +64,17 @@ export function parseApifyTarget(rawInput?: string): ParsedApifyTarget {
   return { kind: "user", username: trimmed.replace(/^@/, "") };
 }
 
+const SAFE_APIFY_ACTOR_ID = /^[A-Za-z0-9._~-]+$/;
+
 export function normalizeApifyActorId(actorId: string): string {
   const trimmed = actorId.trim();
   if (!trimmed) return "";
-  if (trimmed.includes("/") && !trimmed.includes("~")) {
-    return trimmed.replace("/", "~");
+  const normalized =
+    trimmed.includes("/") && !trimmed.includes("~") ? trimmed.replace("/", "~") : trimmed;
+  if (normalized.includes("..") || !SAFE_APIFY_ACTOR_ID.test(normalized)) {
+    return "";
   }
-  return trimmed;
+  return normalized;
 }
 
 function truncateJsonPayload(value: unknown, maxChars = MAX_APIFY_OUTPUT_CHARS): string {

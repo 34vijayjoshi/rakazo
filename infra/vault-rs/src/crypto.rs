@@ -133,12 +133,22 @@ fn decrypt_gcm(key: &[u8], aad: &[u8], nonce_bytes: &[u8], tag_bytes: &[u8], ct:
 }
 
 /// Unwraps the DEK from `password_wrap` (`pw-v1:`) and decrypts `key_ciphertext` (`pwk-v1:`).
+fn is_valid_wallet_id(wallet_id: &str) -> bool {
+    let bytes = wallet_id.as_bytes();
+    bytes.len() == 25
+        && bytes[0] == b'c'
+        && bytes[1..].iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
 pub fn open_wallet_key_with_password(
     wallet_id: &str,
     password_wrap: &str,
     key_ciphertext: &str,
     password: &str,
 ) -> Result<Zeroizing<Vec<u8>>, ()> {
+    if !is_valid_wallet_id(wallet_id) {
+        return Err(());
+    }
     if !password_wrap.starts_with(FORMAT_PREFIX) || password_wrap.len() > MAX_PASSWORD_ENVELOPE_CHARS {
         return Err(());
     }

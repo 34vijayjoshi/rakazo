@@ -1,4 +1,4 @@
-import { readdir, readFile, rm, stat, statfs } from "node:fs/promises";
+import { lstat, readdir, readFile, rm, stat, statfs } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { ConnectorTool } from "@rakazo/adapter-kit";
@@ -248,7 +248,8 @@ async function cleanStaleTmpFiles(): Promise<{ freedBytes: number; count: number
       }
       const full = path.join("/tmp", name);
       try {
-        const st = await stat(full);
+        const st = await lstat(full);
+        if (st.isSymbolicLink()) continue;
         if (st.mtimeMs < cutoffMs) {
           const sz = await dirSizeBytes(full);
           await rm(full, { recursive: true, force: true });
