@@ -89,6 +89,27 @@ describe("DiagnosticRingBuffer", () => {
     });
   });
 
+  it("ignores non-blocking logOnly audit events", () => {
+    const buf = new DiagnosticRingBuffer(8);
+    buf.write(
+      makeEvent({
+        level: "error",
+        message: "row-security: Session.findFirst queried without space context",
+        logOnly: true,
+      }),
+    );
+    buf.write(
+      makeEvent({
+        level: "error",
+        message: "row-security: blocked query",
+        logOnly: false,
+      }),
+    );
+    const entries = buf.snapshot();
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.msg).toContain("blocked query");
+  });
+
   it("clears stored entries and stats cleanly", () => {
     const buf = new DiagnosticRingBuffer(4);
     buf.write(makeEvent({ message: "boom" }));

@@ -64,6 +64,9 @@ export class DiagnosticRingBuffer implements LogSink {
 
   write(event: LogEvent): void {
     if (event.level !== "warn" && event.level !== "error" && !event.error) return;
+    // Skip non-blocking row-security audit logs (e.g. Session/User auth lookups)
+    // so diagnostic exports stay focused on actionable failures.
+    if (event.logOnly === true) return;
     const op = clip(
       event["rpc.path"] ?? event["http.route"] ?? event["job.name"] ?? event["job.type"],
       120,
