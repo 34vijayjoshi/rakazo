@@ -57,7 +57,7 @@ RUN rm -rf apps/desktop apps/mobile apps/www docs examples apps/web/e2e packages
   && rm -f apps/web/dist/assets/*.map \
   && find apps packages infra -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' \) -delete
 
-FROM rust:1.88-bookworm AS rust-web-proxy
+FROM rust:1.88-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96cf72079c3626bfe0 AS rust-web-proxy
 WORKDIR /src/web-proxy-rs
 COPY infra/web-proxy-rs/Cargo.toml ./
 COPY infra/web-proxy-rs/src ./src
