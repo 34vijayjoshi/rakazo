@@ -309,6 +309,95 @@ function unwrapToolResultForSandbox(result: unknown): unknown {
   return result;
 }
 
+const VM_BOOTSTRAP_SCRIPT = `(() => {
+  const hostCall = globalThis.__bridgeCall;
+  const hostLog = globalThis.__bridgeLog;
+  const catalog = JSON.parse(globalThis.__catalogJson || "[]");
+  delete globalThis.__bridgeCall;
+  delete globalThis.__bridgeLog;
+  delete globalThis.__catalogJson;
+
+  const formatArg = (v) => {
+    if (typeof v === "string") return v;
+    try { return JSON.stringify(v); } catch { return String(v); }
+  };
+
+  const vmConsole = Object.create(null);
+  vmConsole.log = (...args) => hostLog("", args.map(formatArg));
+  vmConsole.info = (...args) => hostLog("", args.map(formatArg));
+  vmConsole.warn = (...args) => hostLog("[warn]", args.map(formatArg));
+  vmConsole.error = (...args) => hostLog("[error]", args.map(formatArg));
+  Object.freeze(vmConsole);
+
+  const vmCodemode = new Proxy(Object.create(null), {
+    get(_target, prop) {
+      if (typeof prop !== "string" || prop === "then" || prop === "toJSON") {
+        return undefined;
+      }
+      if (prop === "search") {
+        return async (query) => {
+          const q = String(query || "").toLowerCase().trim();
+          const terms = q.split(/\\s+/).filter(Boolean);
+          return catalog
+            .filter((item) => {
+              if (terms.length === 0) return true;
+              const hay = (item.jsName + " " + item.toolName + " " + item.description).toLowerCase();
+              return terms.every((t) => hay.includes(t));
+            })
+            .slice(0, 50)
+            .map((item) => ({ name: item.jsName, description: item.description }));
+        };
+      }
+      if (prop === "describe") {
+        return async (name) => {
+          const key = String(name || "").trim();
+          const found = catalog.find((item) => item.jsName === key || item.toolName === key);
+          if (!found) return "Tool not found: " + key;
+          return (found.description ? "/** " + found.description + " */\\n" : "") + found.signature;
+        };
+      }
+      return (input) =>
+        new Promise((resolve, reject) => {
+          let inputJson = "{}";
+          try {
+            inputJson = JSON.stringify(input === undefined ? {} : input);
+          } catch (e) {
+            reject(new Error("Invalid tool input: " + String(e)));
+            return;
+          }
+          hostCall(prop, inputJson, (errMsg, jsonRes) => {
+            if (errMsg) {
+              reject(new Error(String(errMsg)));
+              return;
+            }
+            if (jsonRes === undefined) {
+              resolve(undefined);
+              return;
+            }
+            try {
+              resolve(JSON.parse(jsonRes));
+            } catch {
+              resolve(String(jsonRes));
+            }
+          });
+        });
+    },
+  });
+
+  Object.defineProperty(globalThis, "console", {
+    value: vmConsole,
+    enumerable: true,
+    writable: false,
+    configurable: false,
+  });
+  Object.defineProperty(globalThis, "codemode", {
+    value: vmCodemode,
+    enumerable: true,
+    writable: false,
+    configurable: false,
+  });
+})();`;
+
 const WORKER_BOOTSTRAP_SCRIPT = `
 const { parentPort, workerData } = require("node:worker_threads");
 const vm = require("node:vm");
@@ -348,72 +437,47 @@ const callHost = (method, input) =>
 
 const catalog = workerData.catalog || [];
 
-const codemode = new Proxy(Object.create(null), {
-  get(_target, prop) {
-    if (typeof prop !== "string") return undefined;
-    if (prop === "search") {
-      return async (query) => {
-        const q = String(query || "").toLowerCase().trim();
-        const terms = q.split(/\\s+/).filter(Boolean);
-        return catalog
-          .filter((item) => {
-            if (terms.length === 0) return true;
-            const hay = (item.jsName + " " + item.toolName + " " + item.description).toLowerCase();
-            return terms.every((t) => hay.includes(t));
-          })
-          .slice(0, 50)
-          .map((item) => ({ name: item.jsName, description: item.description }));
-      };
+const __bridgeCall = (prop, inputJson, cb) => {
+  let parsed = {};
+  if (typeof inputJson === "string" && inputJson.length > 0) {
+    try {
+      parsed = JSON.parse(inputJson);
+    } catch {
+      parsed = {};
     }
-    if (prop === "describe") {
-      return async (name) => {
-        const key = String(name || "").trim();
-        const found = catalog.find((item) => item.jsName === key || item.toolName === key);
-        if (!found) return "Tool not found: " + key;
-        return (found.description ? "/** " + found.description + " */\\n" : "") + found.signature;
-      };
-    }
-    return (input) => callHost(prop, input === undefined ? {} : input);
-  },
-});
+  }
+  callHost(prop, parsed).then(
+    (res) => {
+      try {
+        cb(null, res === undefined ? undefined : JSON.stringify(res));
+      } catch (serErr) {
+        cb(serErr instanceof Error ? serErr.message : String(serErr));
+      }
+    },
+    (err) => {
+      cb(err instanceof Error ? err.message : String(err));
+    },
+  );
+};
+Object.setPrototypeOf(__bridgeCall, null);
+
+const __bridgeLog = (prefix, serializedArgs) => {
+  pushLog(prefix, Array.isArray(serializedArgs) ? serializedArgs : [String(serializedArgs ?? "")]);
+};
+Object.setPrototypeOf(__bridgeLog, null);
 
 const sandbox = Object.create(null);
-sandbox.codemode = codemode;
-sandbox.console = Object.freeze({
-  log: (...args) => pushLog("", args),
-  info: (...args) => pushLog("", args),
-  warn: (...args) => pushLog("[warn]", args),
-  error: (...args) => pushLog("[error]", args),
-});
-sandbox.JSON = JSON;
-sandbox.Math = Math;
-sandbox.Date = Date;
-sandbox.Array = Array;
-sandbox.Object = Object;
-sandbox.Map = Map;
-sandbox.Set = Set;
-sandbox.RegExp = RegExp;
-sandbox.Promise = Promise;
-sandbox.Error = Error;
-sandbox.TypeError = TypeError;
-sandbox.RangeError = RangeError;
-sandbox.URL = URL;
-sandbox.URLSearchParams = URLSearchParams;
-sandbox.TextEncoder = TextEncoder;
-sandbox.TextDecoder = TextDecoder;
-sandbox.encodeURIComponent = encodeURIComponent;
-sandbox.decodeURIComponent = decodeURIComponent;
-sandbox.parseInt = parseInt;
-sandbox.parseFloat = parseFloat;
-sandbox.isNaN = isNaN;
-sandbox.isFinite = isFinite;
-sandbox.Number = Number;
-sandbox.String = String;
-sandbox.Boolean = Boolean;
+sandbox.__bridgeCall = __bridgeCall;
+sandbox.__bridgeLog = __bridgeLog;
+sandbox.__catalogJson = JSON.stringify(catalog);
 
 const context = vm.createContext(sandbox, {
   codeGeneration: { strings: false, wasm: false },
 });
+
+// Build console and codemode strictly inside the VM realm so no host-realm
+// Function/Object/Promise prototypes are reachable from untrusted code.
+vm.runInContext(workerData.vmBootstrap, context, { filename: "code_mode_bootstrap.js" });
 
 (async () => {
   try {
@@ -425,7 +489,7 @@ const context = vm.createContext(sandbox, {
     const result = await runner();
     parentPort.postMessage({ type: "done", result, logs });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = err && typeof err === "object" && "message" in err ? String(err.message) : String(err);
     parentPort.postMessage({ type: "error", error: message, logs });
   }
 })();
@@ -484,10 +548,11 @@ export async function executeCodeMode(
       workerData: {
         code: normalizedCode,
         catalog: options.bundle.catalog,
+        vmBootstrap: VM_BOOTSTRAP_SCRIPT,
       },
       resourceLimits: {
-        maxOldGenerationSizeMb: 128,
-        maxYoungGenerationSizeMb: 32,
+        maxOldGenerationSizeMb: 64,
+        maxYoungGenerationSizeMb: 16,
         stackSizeMb: 4,
       },
     });

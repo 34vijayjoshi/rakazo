@@ -175,4 +175,25 @@ describe("code-mode", () => {
     expect(src).toContain("__cm_main");
     expect(src).not.toContain(": number");
   });
+
+  it("blocks host-realm VM sandbox escape via Error/console/codemode constructors", async () => {
+    const bundle = generateCodeModeTypes(SAMPLE_TOOLS);
+    const vectors = [
+      `return Error.constructor("return process")().version;`,
+      `return console.log.constructor("return process")().version;`,
+      `return codemode.web_search.constructor("return process")().version;`,
+      `return codemode.web_search({ query: "x" }).constructor.constructor("return process")().version;`,
+      `const r = await codemode.web_search({ query: "x" }); return r.constructor.constructor("return process")().version;`,
+    ];
+    for (const code of vectors) {
+      const out = await executeCodeMode({
+        bundle,
+        code,
+        invokeTool: async () => ({
+          content: [{ type: "text", text: JSON.stringify({ ok: true }) }],
+        }),
+      });
+      expect(out.ok).toBe(false);
+    }
+  });
 });

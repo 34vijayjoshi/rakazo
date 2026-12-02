@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use tokio::fs;
+use std::time::Duration;
 use tokio::net::{TcpListener, TcpStream};
 
 type RespBody = BoxBody<Bytes, hyper::Error>;
@@ -114,6 +115,10 @@ fn apply_security_headers(resp: &mut Response<RespBody>, pathname: &str, csp: &s
         HeaderName::from_static("x-frame-options"),
         HeaderValue::from_static("SAMEORIGIN"),
     );
+    headers.insert(
+        HeaderName::from_static("x-content-type-options"),
+        HeaderValue::from_static("nosniff"),
+    );
     if !csp.is_empty() {
         if let Ok(v) = HeaderValue::from_str(csp) {
             headers.insert(HeaderName::from_static("content-security-policy"), v);
@@ -138,14 +143,15 @@ async fn serve_file(
     immutable: bool,
 ) -> Option<Response<RespBody>> {
     // Prefer precompressed .br, then .gz, then raw file (zero runtime compression CPU).
+    let is_regular_file = |m: std::fs::Metadata| m.file_type().is_file();
     let (chosen_path, encoding): (PathBuf, Option<&'static str>) = if accept_encoding.contains("br")
     {
         let br = PathBuf::from(format!("{}.br", file_path.display()));
-        if fs::metadata(&br).await.map(|m| m.is_file()).unwrap_or(false) {
+        if fs::symlink_metadata(&br).await.map(is_regular_file).unwrap_or(false) {
             (br, Some("br"))
         } else if accept_encoding.contains("gzip") {
             let gz = PathBuf::from(format!("{}.gz", file_path.display()));
-            if fs::metadata(&gz).await.map(|m| m.is_file()).unwrap_or(false) {
+            if fs::symlink_metadata(&gz).await.map(is_regular_file).unwrap_or(false) {
                 (gz, Some("gzip"))
             } else {
                 (file_path.to_path_buf(), None)
@@ -155,7 +161,7 @@ async fn serve_file(
         }
     } else if accept_encoding.contains("gzip") {
         let gz = PathBuf::from(format!("{}.gz", file_path.display()));
-        if fs::metadata(&gz).await.map(|m| m.is_file()).unwrap_or(false) {
+        if fs::symlink_metadata(&gz).await.map(is_regular_file).unwrap_or(false) {
             (gz, Some("gzip"))
         } else {
             (file_path.to_path_buf(), None)
@@ -164,8 +170,8 @@ async fn serve_file(
         (file_path.to_path_buf(), None)
     };
 
-    let meta = fs::metadata(&chosen_path).await.ok()?;
-    if !meta.is_file() {
+    let meta = fs::symlink_metadata(&chosen_path).await.ok()?;
+    if !meta.file_type().is_file() {
         return None;
     }
     let data = if *method == Method::HEAD {
@@ -210,9 +216,9 @@ async fn proxy_http_or_ws(
     override_path: Option<String>,
 ) -> Response<RespBody> {
     let addr = format!("{upstream_host}:{upstream_port}");
-    let stream = match TcpStream::connect(&addr).await {
-        Ok(s) => s,
-        Err(_) => {
+    let stream = match tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(&addr)).await {
+        Ok(Ok(s)) => s,
+        _ => {
             return Response::builder()
                 .status(StatusCode::BAD_GATEWAY)
                 .body(full_body("Upstream unavailable"))
@@ -289,7 +295,7 @@ async fn resolve_novnc_target(cfg: &Config, novnc_path: &str) -> Option<ScreenTa
         return None;
     }
     let addr = format!("{}:{}", cfg.api_host, cfg.api_port);
-    let stream = TcpStream::connect(&addr).await.ok()?;
+    let stream = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect(&addr)).await.ok()?.ok()?;
     let io = TokioIo::new(stream);
     let (mut sender, conn) = hyper::client::conn::http1::handshake(io).await.ok()?;
     tokio::spawn(async move {
@@ -313,6 +319,17 @@ async fn resolve_novnc_target(cfg: &Config, novnc_path: &str) -> Option<ScreenTa
     serde_json::from_slice::<ScreenTarget>(&bytes).ok()
 }
 
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 async fn handle_request(
     req: Request<Incoming>,
     cfg: Arc<Config>,
@@ -327,7 +344,7 @@ async fn handle_request(
             .get("x-rakazo-desktop-stack-token")
             .and_then(|v| v.to_str().ok())
             .unwrap_or("");
-        if cfg.desktop_stack_token.is_empty() || supplied != cfg.desktop_stack_token {
+        if cfg.desktop_stack_token.is_empty() || !ct_eq(supplied.as_bytes(), cfg.desktop_stack_token.as_bytes()) {
             return Ok(Response::builder()
                 .status(StatusCode::NOT_FOUND)
                 .body(full_body("Not found"))

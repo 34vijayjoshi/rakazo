@@ -2,7 +2,7 @@ mod crypto;
 
 use bytes::Bytes;
 use chrono::{DateTime, Duration, NaiveDateTime, Utc};
-use http_body_util::{BodyExt, Full};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::{
     body::Incoming,
     header::{AUTHORIZATION, CONTENT_TYPE},
@@ -26,6 +26,7 @@ use zeroize::Zeroizing;
 const GRANT_TTL_HOURS: i64 = 6;
 const MAX_FAILED_ATTEMPTS: i32 = 5;
 const LOCKOUT_MINUTES: i64 = 15;
+const MAX_BODY_BYTES: usize = 16 * 1024;
 
 struct Grant {
     grant_id: String,
@@ -258,16 +259,18 @@ async fn handle_unlock(state: &VaultState, req: UnlockReq) -> Result<serde_json:
     .unwrap_or(false);
 
     if !ok {
-        let next_failed = failed_attempts + 1;
-        let next_lock = if next_failed >= MAX_FAILED_ATTEMPTS {
-            Some((now + Duration::minutes(LOCKOUT_MINUTES)).naive_utc())
-        } else {
-            None
-        };
+        let _ = failed_attempts;
+        let lockout_until = (now + Duration::minutes(LOCKOUT_MINUTES)).naive_utc();
         let _ = client
             .execute(
-                r#"UPDATE wallet_vaults SET "failedAttempts" = $2, "lockedUntil" = $3 WHERE "userId" = $1"#,
-                &[&req.user_id, &next_failed, &next_lock],
+                r#"UPDATE wallet_vaults
+                   SET "failedAttempts" = "failedAttempts" + 1,
+                       "lockedUntil" = CASE
+                         WHEN "failedAttempts" + 1 >= $2 THEN $3
+                         ELSE "lockedUntil"
+                       END
+                   WHERE "userId" = $1"#,
+                &[&req.user_id, &MAX_FAILED_ATTEMPTS, &lockout_until],
             )
             .await;
         return Err(VaultErr::of("password_rejected"));
@@ -537,7 +540,7 @@ async fn handle_request(
         ));
     }
 
-    let body_bytes = match req.into_body().collect().await {
+    let body_bytes = match Limited::new(req.into_body(), MAX_BODY_BYTES).collect().await {
         Ok(b) => b.to_bytes(),
         Err(_) => {
             return Ok(json_response(
@@ -647,16 +650,46 @@ async fn main() {
     let listener = TcpListener::bind(addr).await.expect("bind vault port");
     eprintln!(r#"{{"level":"info","service":"vault","msg":"rakazo-vault listening","http.host":"{host}","http.port":{port}}}"#);
 
-    loop {
-        let (stream, _) = match listener.accept().await {
-            Ok(conn) => conn,
-            Err(_) => continue,
+    let shutdown = async {
+        let ctrl_c = async {
+            let _ = tokio::signal::ctrl_c().await;
         };
-        let io = TokioIo::new(stream);
-        let st = state.clone();
-        tokio::spawn(async move {
-            let svc = service_fn(move |req| handle_request(req, st.clone()));
-            let _ = http1::Builder::new().serve_connection(io, svc).await;
-        });
+        #[cfg(unix)]
+        let terminate = async {
+            if let Ok(mut sig) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                sig.recv().await;
+            }
+        };
+        #[cfg(not(unix))]
+        let terminate = std::future::pending::<()>();
+        tokio::select! {
+            _ = ctrl_c => {},
+            _ = terminate => {},
+        }
+    };
+    tokio::pin!(shutdown);
+
+    loop {
+        tokio::select! {
+            _ = &mut shutdown => {
+                if let Ok(mut map) = state.grants.lock() {
+                    map.clear();
+                }
+                eprintln!(r#"{{"level":"info","service":"vault","msg":"rakazo-vault shutting down; grants cleared"}}"#);
+                break;
+            }
+            accepted = listener.accept() => {
+                let (stream, _) = match accepted {
+                    Ok(conn) => conn,
+                    Err(_) => continue,
+                };
+                let io = TokioIo::new(stream);
+                let st = state.clone();
+                tokio::spawn(async move {
+                    let svc = service_fn(move |req| handle_request(req, st.clone()));
+                    let _ = http1::Builder::new().serve_connection(io, svc).await;
+                });
+            }
+        }
     }
 }

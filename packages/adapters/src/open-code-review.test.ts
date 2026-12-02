@@ -7,6 +7,8 @@ import {
   OCR_SCAN_TOOL_NAME,
   parseUnifiedDiffRanges,
   reviewFileStem,
+  runOpenCodeReview,
+  runOpenCodeScan,
   shouldIgnoreReviewFile,
   verifyReviewFindings,
 } from "./open-code-review.js";
@@ -112,5 +114,19 @@ describe("open-code-review deterministic pipeline", () => {
   it("exposes ocr_review and ocr_scan tools", () => {
     const tools = buildOpenCodeReviewTools();
     expect(tools.map((t) => t.name)).toEqual([OCR_REVIEW_TOOL_NAME, OCR_SCAN_TOOL_NAME]);
+  });
+
+  it("rejects git flag injection and path traversal inputs", async () => {
+    const badCommit = await runOpenCodeReview({ commit: "--output=/tmp/pwn" });
+    expect(badCommit.ok).toBe(false);
+    expect(String(badCommit.error)).toContain("Invalid commit ref");
+
+    const badFrom = await runOpenCodeReview({ from: "--exec=id" });
+    expect(badFrom.ok).toBe(false);
+    expect(String(badFrom.error)).toContain("Invalid from ref");
+
+    const badScan = await runOpenCodeScan({ targetPath: "../../etc" });
+    expect(badScan.ok).toBe(false);
+    expect(String(badScan.error)).toContain("escapes workspace directory");
   });
 });

@@ -423,6 +423,25 @@ function collectFilesRecursive(
   return results;
 }
 
+const SAFE_GIT_REF = /^[A-Za-z0-9._/@^~-]+$/;
+
+function validateGitRef(ref: string | undefined, field: string): string | null {
+  if (!ref) return null;
+  if (ref.startsWith("-") || ref.includes("..") || !SAFE_GIT_REF.test(ref)) {
+    return `Invalid ${field} ref: ${ref}`;
+  }
+  return null;
+}
+
+function resolveContainedPath(baseDir: string, target: string): string | null {
+  const resolvedBase = path.resolve(baseDir);
+  const resolvedTarget = path.resolve(resolvedBase, target);
+  if (resolvedTarget === resolvedBase || resolvedTarget.startsWith(`${resolvedBase}${path.sep}`)) {
+    return resolvedTarget;
+  }
+  return null;
+}
+
 export async function runOpenCodeReview(args: {
   cwd?: string;
   mode?: "delegate" | "native" | "verify";
@@ -433,11 +452,16 @@ export async function runOpenCodeReview(args: {
   const cwd = path.resolve(args.cwd || process.cwd());
   const mode = args.mode ?? "delegate";
 
+  const commitErr = validateGitRef(args.commit, "commit");
+  if (commitErr) return { ok: false, error: commitErr };
+  const fromErr = validateGitRef(args.from, "from");
+  if (fromErr) return { ok: false, error: fromErr };
+
   const gitDiffArgs = args.commit
-    ? ["show", "--unified=3", args.commit]
+    ? ["show", "--unified=3", args.commit, "--"]
     : args.from
-      ? ["diff", "--unified=3", `${args.from}...HEAD`]
-      : ["diff", "--unified=3", "HEAD"];
+      ? ["diff", "--unified=3", `${args.from}...HEAD`, "--"]
+      : ["diff", "--unified=3", "HEAD", "--"];
 
   let diffText = "";
   try {
@@ -508,9 +532,9 @@ export async function runOpenCodeReview(args: {
   // Delegation mode: use `ocr delegate preview` if available, else built-in deterministic pipeline
   const changedPaths = [...new Set(diffRanges.map((r) => r.file))];
   const files: ReviewFileInput[] = changedPaths.map((rel) => {
-    const full = path.join(cwd, rel);
+    const full = resolveContainedPath(cwd, rel);
     let content: string | undefined;
-    if (existsSync(full)) {
+    if (full && existsSync(full)) {
       try {
         if (statSync(full).size <= 256_000) content = readFileSync(full, "utf8");
       } catch {
@@ -557,6 +581,13 @@ export async function runOpenCodeScan(args: {
   const cwd = path.resolve(args.cwd || process.cwd());
   const targetPath = args.targetPath || ".";
   const mode = args.mode ?? "delegate";
+
+  if (!resolveContainedPath(cwd, targetPath)) {
+    return {
+      ok: false,
+      error: `targetPath escapes workspace directory: ${targetPath}`,
+    };
+  }
 
   if (mode === "native") {
     const hasCli = await isOcrCliAvailable(cwd);

@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { lstat, mkdir, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { boundedSandboxCommandTimeoutMs } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
@@ -1393,8 +1393,8 @@ app.post("/system/cleanup", async (c) => {
           ]) {
             const target = path.join(homesRoot, bot, sub);
             try {
-              const st = await stat(target);
-              if (st.isDirectory()) {
+              const st = await lstat(target);
+              if (!st.isSymbolicLink() && st.isDirectory()) {
                 await rm(target, { recursive: true, force: true });
                 cachesCleaned += 1;
               }
