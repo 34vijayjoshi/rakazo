@@ -150,23 +150,13 @@ async fn connect_db(url: &str) -> Result<tokio_postgres::Client, VaultErr> {
     Ok(client)
 }
 
-/// Resolve tenant membership and set Postgres RLS session variables for this connection.
+/// Bind Postgres RLS session scope strictly to this owner's `userId` (all vault tables
+/// — wallet_vaults, vault_unlocks, wallet_proposals, user_wallets — enforce RLS via app.user_id).
 async fn scope_tenant(client: &tokio_postgres::Client, user_id: &str) -> Result<(), VaultErr> {
-    let row = client
-        .query_opt(
-            r#"SELECT "spaceId" FROM space_members WHERE "userId" = $1 LIMIT 1"#,
-            &[&user_id],
-        )
-        .await
-        .map_err(|_| VaultErr::of("internal_error"))?;
-    let space_id: String = match row {
-        Some(r) => r.get(0),
-        None => return Err(VaultErr::of("internal_error")),
-    };
     client
         .execute(
-            "SELECT set_config('app.space_id', $1, false), set_config('app.user_id', $2, false)",
-            &[&space_id, &user_id],
+            "SELECT set_config('app.user_id', $1, false)",
+            &[&user_id],
         )
         .await
         .map_err(|_| VaultErr::of("internal_error"))?;
