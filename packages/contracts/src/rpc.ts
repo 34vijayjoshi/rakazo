@@ -528,6 +528,110 @@ export const appContract = {
     hostStatus: oc.output(z.object({ restartConfigured: z.boolean() })),
     /** Power-cycle the host machine. Admins only; the deployment goes down with it. */
     restartHost: oc.output(z.object({ initiated: z.literal(true) })),
+    /** Live host/container CPU, RAM, and disk usage snapshot. Admins only. */
+    systemResources: oc.output(
+      z.object({
+        collectedAt: z.string(),
+        hostname: z.string(),
+        uptimeSeconds: z.number(),
+        cpu: z.object({
+          cores: z.number(),
+          usagePercent: z.number(),
+          loadAvg1m: z.number(),
+          loadAvg5m: z.number(),
+          loadAvg15m: z.number(),
+        }),
+        memory: z.object({
+          totalBytes: z.number(),
+          usedBytes: z.number(),
+          availableBytes: z.number(),
+          usedPercent: z.number(),
+          swapTotalBytes: z.number(),
+          swapUsedBytes: z.number(),
+        }),
+        disks: z.array(
+          z.object({
+            mount: z.string(),
+            totalBytes: z.number(),
+            usedBytes: z.number(),
+            freeBytes: z.number(),
+            usedPercent: z.number(),
+          }),
+        ),
+        containers: z.array(
+          z.object({
+            name: z.string(),
+            state: z.string(),
+            status: z.string(),
+            memoryBytes: z.number().optional(),
+            memoryLimitBytes: z.number().optional(),
+            cpuPercent: z.number().optional(),
+          }),
+        ),
+      }),
+    ),
+    /** Run safe cleanup of stale caches, dangling Docker images, idle sandboxes & tabs. Admins only. */
+    runSystemCleanup: oc
+      .input(
+        z
+          .object({
+            cleanCaches: z.boolean().optional(),
+            pruneDocker: z.boolean().optional(),
+            closeBrowserTabs: z.boolean().optional(),
+          })
+          .optional(),
+      )
+      .output(
+        z.object({
+          ok: z.boolean(),
+          freedBytes: z.number(),
+          freedMb: z.number(),
+          cachesCleaned: z.number(),
+          containersRemoved: z.number(),
+          imagesPruned: z.number(),
+          browserTabsClosed: z.number(),
+          actions: z.array(z.string()),
+          resourcesAfter: z.object({
+            collectedAt: z.string(),
+            hostname: z.string(),
+            uptimeSeconds: z.number(),
+            cpu: z.object({
+              cores: z.number(),
+              usagePercent: z.number(),
+              loadAvg1m: z.number(),
+              loadAvg5m: z.number(),
+              loadAvg15m: z.number(),
+            }),
+            memory: z.object({
+              totalBytes: z.number(),
+              usedBytes: z.number(),
+              availableBytes: z.number(),
+              usedPercent: z.number(),
+              swapTotalBytes: z.number(),
+              swapUsedBytes: z.number(),
+            }),
+            disks: z.array(
+              z.object({
+                mount: z.string(),
+                totalBytes: z.number(),
+                usedBytes: z.number(),
+                freeBytes: z.number(),
+                usedPercent: z.number(),
+              }),
+            ),
+            containers: z.array(
+              z.object({
+                name: z.string(),
+                state: z.string(),
+                status: z.string(),
+                memoryBytes: z.number().optional(),
+                memoryLimitBytes: z.number().optional(),
+                cpuPercent: z.number().optional(),
+              }),
+            ),
+          }),
+        }),
+      ),
   },
   /** Admin choice of where new computers run, with that provider's connection settings. */
   computerProvider: {

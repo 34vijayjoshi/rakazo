@@ -243,6 +243,12 @@ import {
   isStrategicInitiativeRun,
 } from "./strategic-initiative.js";
 import {
+  buildSystemResourcesTools,
+  runSystemResourcesTool,
+  SYSTEM_CLEANUP_TOOL_NAME,
+  SYSTEM_RESOURCES_TOOL_NAME,
+} from "./system-resources-tools.js";
+import {
   refreshTakeoverContinuePlan,
   takeoverCheckpointOf,
   takeoverContinuePlan,
@@ -2086,7 +2092,8 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
           const apifyApiKey = liveCreds.apifyApiKey?.trim() || "";
           const ocrTools = !scripted ? buildOpenCodeReviewTools() : [];
           const apifyTools = !scripted && apifyApiKey ? buildApifyTools(liveCreds.apifyActors) : [];
-          const extraTools = [...ocrTools, ...apifyTools];
+          const systemTools = !scripted ? buildSystemResourcesTools() : [];
+          const extraTools = [...ocrTools, ...apifyTools, ...systemTools];
           const allTools = extraTools.length > 0 ? [...tools, ...extraTools] : tools;
           const codeModeBuilt =
             !scripted && codeModeSetting !== "off" && allTools.length > 0
@@ -2380,6 +2387,26 @@ export function createRunExecutor(executorDeps: ExecutorDeps) {
                         return {
                           kind: "agent_tool_result" as const,
                           content: [{ type: "text" as const, text: JSON.stringify(result) }],
+                        };
+                      }
+                      if (
+                        toolName === SYSTEM_RESOURCES_TOOL_NAME ||
+                        toolName === SYSTEM_CLEANUP_TOOL_NAME
+                      ) {
+                        const resultText = await runSystemResourcesTool(
+                          toolName,
+                          toolArgs as Record<string, unknown>,
+                          {
+                            supervisorUrl: process.env.SANDBOX_SUPERVISOR_URL,
+                            supervisorToken: process.env.SANDBOX_SUPERVISOR_TOKEN,
+                            browserUrl:
+                              process.env.AICONTROL_BROWSER_URL ||
+                              "http://host.docker.internal:9377",
+                          },
+                        );
+                        return {
+                          kind: "agent_tool_result" as const,
+                          content: [{ type: "text" as const, text: resultText }],
                         };
                       }
                       if (

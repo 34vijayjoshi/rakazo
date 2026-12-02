@@ -286,6 +286,8 @@ describeWithDatabase("API authorization and resource isolation", () => {
       ["deployment/update", { signupsEnabled: true }],
       ["deployment/hostStatus"],
       ["deployment/restartHost"],
+      ["deployment/systemResources"],
+      ["deployment/runSystemCleanup", {}],
       ["updater/status"],
       ["updater/check", {}],
       ["updater/apply", {}],

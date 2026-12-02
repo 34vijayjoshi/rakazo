@@ -57,11 +57,15 @@ RUN rm -rf apps/desktop apps/mobile apps/www docs examples apps/web/e2e packages
   && rm -f apps/web/dist/assets/*.map \
   && find apps packages infra -type f \( -name '*.test.ts' -o -name '*.test.tsx' -o -name '*.spec.ts' \) -delete
 
-FROM rust:1.88-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96cf72079c3626bfe0 AS rust-web-proxy
+FROM rust:1.88-bookworm@sha256:af306cfa71d987911a781c37b59d7d67d934f49684058f96cf72079c3626bfe0 AS rust-sidecars
 WORKDIR /src/web-proxy-rs
 COPY infra/web-proxy-rs/Cargo.toml ./
 COPY infra/web-proxy-rs/src ./src
 RUN cargo build --release && ls -lh target/release/rakazo-web-proxy
+WORKDIR /src/vault-rs
+COPY infra/vault-rs/Cargo.toml ./
+COPY infra/vault-rs/src ./src
+RUN cargo build --release && ls -lh target/release/rakazo-vault
 
 FROM node:24.22.2-bookworm-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
 COPY infra/sandboxes/computer/apt-security.sh /tmp/apt-security.sh
@@ -74,7 +78,8 @@ COPY --from=build /usr/local/share/corepack /usr/local/share/corepack
 RUN corepack enable
 WORKDIR /app
 COPY --from=build /app /app
-COPY --from=rust-web-proxy /src/web-proxy-rs/target/release/rakazo-web-proxy /usr/local/bin/rakazo-web-proxy
+COPY --from=rust-sidecars /src/web-proxy-rs/target/release/rakazo-web-proxy /usr/local/bin/rakazo-web-proxy
+COPY --from=rust-sidecars /src/vault-rs/target/release/rakazo-vault /usr/local/bin/rakazo-vault
 RUN install -d -m 750 -o node -g node /data /app/apps/web/node_modules/.vite-temp /app/apps/web/asset-archive
 # Last root step, so a cached earlier layer cannot be the filesystem that ships.
 RUN /tmp/apt-security.sh --check && rm -f /tmp/apt-security.sh
